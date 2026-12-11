@@ -1,0 +1,32 @@
+[
+    {
+        "id": "T1498",
+        "name": "Network Denial of Service",
+        "tactic": "Impact",
+        "description": "Adversaries may perform Network Denial of Service (DoS) attacks to degrade or block the availability of services to users. This involves sending a high volume of network traffic (e.g., LOIC, HOIC, Hulk, Slowloris) to consume network bandwidth or exhaust target system resources. Key indicators include high IN_BYTES, high packet rates (IN_PKTS), and abnormal TCP_FLAGS (e.g., excessive SYN or RST flags)."
+    },
+    {
+        "id": "T1110",
+        "name": "Brute Force",
+        "tactic": "Credential Access",
+        "description": "Adversaries may use brute force techniques to gain access to accounts (e.g., SSH, FTP). This typically involves systematic guessing of passwords. Key network indicators include a high frequency of short duration connections (FLOW_DURATION_MILLISECONDS), repeated TCP handshakes, and specific port usage (e.g., Port 21, 22)."
+    },
+    {
+        "id": "T1190",
+        "name": "Exploit Public-Facing Application",
+        "tactic": "Initial Access",
+        "description": "Adversaries may exploit a software vulnerability in an internet-facing application (e.g., Web Attacks like XSS, SQL Injection, Brute Force - Web). Indicators often include unusual HTTP traffic, abnormal L7_PROTO usage, payload signatures, and varied packet lengths (MAX_IP_PKT_LEN) directed at web servers (Port 80/443)."
+    },
+    {
+        "id": "T1059",
+        "name": "Command and Scripting Interpreter",
+        "tactic": "Execution",
+        "description": "Used in Botnet activities, infected hosts communicate with Command and Control (C2) servers. Network indicators include periodic heartbeat traffic, steady OUT_BYTES, anomalous port numbers, and specific protocol usage to external, untrusted IPs."
+    },
+    {
+        "id": "T1105",
+        "name": "Ingress Tool Transfer",
+        "tactic": "Command and Control",
+        "description": "Adversaries may transfer tools or other files from an external system into a compromised environment (Infiltration). Network indicators include sustained high-throughput connections (SRC_TO_DST_AVG_THROUGHPUT), large IN_BYTES, and long flow durations."
+    }
+]

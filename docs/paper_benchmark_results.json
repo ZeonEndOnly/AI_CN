@@ -1,0 +1,157 @@
+{
+  "dataset": "NF-CSE-CIC-IDS2018-v2",
+  "test_sample_count": 119908,
+  "baseline_train_sample_count": 51389,
+  "model_comparison": {
+    "CIPHER (Ours)": {
+      "Accuracy": 0.985,
+      "Balanced_Accuracy": 0.7676,
+      "Macro_F1": 0.7658,
+      "Weighted_F1": 0.987,
+      "Detection_Rate_Recall": 0.9616,
+      "False_Alarm_Rate_FPR": 0.0116,
+      "AUC_ROC_Macro": 0.9827,
+      "Latency_Per_Sample_ms": 0.2004,
+      "Throughput_Flows_Sec": 4989.7
+    },
+    "Random Forest (Breiman 2001)": {
+      "Accuracy": 0.9853,
+      "Balanced_Accuracy": 0.7654,
+      "Macro_F1": 0.7716,
+      "Weighted_F1": 0.9872,
+      "Detection_Rate_Recall": 0.9592,
+      "False_Alarm_Rate_FPR": 0.011,
+      "AUC_ROC_Macro": "N/A",
+      "Latency_Per_Sample_ms": 0.0031,
+      "Throughput_Flows_Sec": 318594.9
+    },
+    "Deep MLP Baseline": {
+      "Accuracy": 0.9937,
+      "Balanced_Accuracy": 0.7223,
+      "Macro_F1": 0.7488,
+      "Weighted_F1": 0.9919,
+      "Detection_Rate_Recall": 0.9547,
+      "False_Alarm_Rate_FPR": 0.0002,
+      "AUC_ROC_Macro": "N/A",
+      "Latency_Per_Sample_ms": 0.0024,
+      "Throughput_Flows_Sec": 415504.2
+    },
+    "HistGBDT (State-of-the-Art Tree)": {
+      "Accuracy": 0.9718,
+      "Balanced_Accuracy": 0.5807,
+      "Macro_F1": 0.5341,
+      "Weighted_F1": 0.9756,
+      "Detection_Rate_Recall": 0.9135,
+      "False_Alarm_Rate_FPR": 0.0147,
+      "AUC_ROC_Macro": "N/A",
+      "Latency_Per_Sample_ms": 0.0051,
+      "Throughput_Flows_Sec": 195127.6
+    }
+  },
+  "per_class_results_cipher": {
+    "Benign": {
+      "precision": 0.9947789634146341,
+      "recall": 0.9884317549273908,
+      "f1-score": 0.9915952021425112,
+      "support": 105634.0
+    },
+    "DoS attacks-Hulk": {
+      "precision": 0.996407576747224,
+      "recall": 1.0,
+      "f1-score": 0.9982005561917225,
+      "support": 3051.0
+    },
+    "DoS attacks-SlowHTTPTest": {
+      "precision": 0.9873417721518988,
+      "recall": 0.896551724137931,
+      "f1-score": 0.9397590361445783,
+      "support": 87.0
+    },
+    "DoS attacks-Slowloris": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 73.0
+    },
+    "DoS attacks-GoldenEye": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 188.0
+    },
+    "DDoS attacks-LOIC-HTTP": {
+      "precision": 0.9887267904509284,
+      "recall": 1.0,
+      "f1-score": 0.9943314438146049,
+      "support": 1491.0
+    },
+    "DDOS attack-HOIC": {
+      "precision": 0.9978655282817502,
+      "recall": 1.0,
+      "f1-score": 0.9989316239316239,
+      "support": 7480.0
+    },
+    "DDOS attack-LOIC-UDP": {
+      "precision": 0.9411764705882353,
+      "recall": 1.0,
+      "f1-score": 0.9696969696969697,
+      "support": 16.0
+    },
+    "Brute Force -Web": {
+      "precision": 0.2,
+      "recall": 0.2,
+      "f1-score": 0.2,
+      "support": 10.0
+    },
+    "Brute Force -XSS": {
+      "precision": 0.5,
+      "recall": 0.125,
+      "f1-score": 0.2,
+      "support": 8.0
+    },
+    "SQL Injection": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 2.0
+    },
+    "FTP-BruteForce": {
+      "precision": 0.958139534883721,
+      "recall": 1.0,
+      "f1-score": 0.9786223277909739,
+      "support": 206.0
+    },
+    "SSH-Bruteforce": {
+      "precision": 0.9985228951255539,
+      "recall": 1.0,
+      "f1-score": 0.9992609016999261,
+      "support": 676.0
+    },
+    "Infilteration": {
+      "precision": 0.1680731364275668,
+      "recall": 0.3036848792884371,
+      "f1-score": 0.21638750565866907,
+      "support": 787.0
+    },
+    "Bot": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 199.0
+    }
+  },
+  "latency_profile": {
+    "mean_latency_ms": 0.2004120484893115,
+    "median_latency_ms": 0.19508876953125073,
+    "p95_latency_ms": 0.22848660644531232,
+    "p99_latency_ms": 0.3188835405151802,
+    "throughput_flows_per_sec": 4989.719967127289
+  },
+  "autonomous_defense_rl_metrics": {
+    "attack_containment_rate_pct": 99.0,
+    "benign_availability_rate_pct": 99.25,
+    "false_disruption_rate_pct": 0.75,
+    "cumulative_operational_reward": 1317.0,
+    "eval_episodes_count": 500
+  }
+}

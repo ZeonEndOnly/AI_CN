@@ -1,0 +1,16 @@
+# Data and model artifacts (download separately, see README)
+data/*.parquet
+data/*.zip
+data/archive/
+data/chroma_db/
+models/
+*.pth
+*.pkl
+*.zip
+*.npz
+runs/
+mlruns/
+__pycache__/
+*.pyc
+.venv/
+.env

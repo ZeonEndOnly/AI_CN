@@ -1,0 +1,111 @@
+# Project Report - Computer Networks Intrusion Detection
+
+## Date: Friday, 6 February 2026
+
+### Initial Setup and Project Overview
+
+-   **Objective:** Understand the project's architecture, methodology, current state, and key functionalities to establish a structured working approach.
+-   **Methodology:** Comprehensive codebase investigation using automated tools and manual review of key files.
+-   **Summary of Initial Findings:**
+    -   The project implements a real-time network intrusion detection system using a hybrid GAT-LSTM model.
+    -   **System Architecture:** Involves Mininet simulation, Ryu SDN controller for data collection (ZMQ for publishing), and an inference pipeline for graph construction, feature aggregation, and model prediction.
+    -   **Model:** A `GATLSTMClassifier` predicts 8 classes (Benign + 7 attack types) from sequences of graphs.
+    -   **Key Discrepancies Identified:** Significant mismatch between offline data preparation (78 features from `graph_pipeline_cicids.py`) and real-time inference/model (7 features from `train_MC.py`). Inconsistent node feature aggregation methods between offline and real-time pipelines.
+    -   **Folder Structure:** `vm_shared/working_architecture` contains the main operational code; other folders (`_alpha_build`, `advanced_model`, `dump`) are experimental.
+
+### Daily Progress Log:
+
+### 2026-02-06 - Investigation of Experimental Directories and Feature Mismatch Analysis
+
+#### Investigation of `_alpha_build` Directory:
+-   **Purpose:** This directory (`_alpha_build`) serves as an experimental area for a *different model approach* (Temporal Graph Autoencoder for anomaly detection via link prediction) and a different data pipeline.
+-   **Files Examined:**
+    -   `_alpha_build/graph_pipeline_cicids.py`: Processes 4 specific edge features (`protocol`, `flow duration`, `flow bytes/s`, `flow packets/s`) and uses `mean` aggregation for node features. This is a simpler pipeline compared to the 78-feature one.
+    -   `_alpha_build/train_gnn.py`: Trains a `TemporalGraphAutoencoder` using a GCN Encoder and LSTM. It dynamically determines input features based on the `_alpha_build` pipeline's output, leading to approximately 32 node features (from 4 edge features aggregated as mean/std/min/max for source/target). Its objective is anomaly detection, not multiclass classification.
+    -   `_alpha_build/_simple_model/train_simple.py`: Similar `TemporalGraphAutoencoder`, but uses 4 explicit features directly on the nodes (rather than aggregating from edges). This also focuses on anomaly detection.
+-   **Conclusion:** `_alpha_build` represents a distinct line of experimentation for anomaly detection, using fewer features and a different model objective than the primary multi-class intrusion detection system.
+
+#### Investigation of `advanced_model` Directory:
+-   **Contents:** Contains `gnn_lstm_optimized_model.pth` and `robust_feature_scaler.pkl`.
+-   **Purpose:** These files likely represent an optimized or refined version of the GAT-LSTM model and its corresponding scaler for the main multi-class classification task. Without associated training scripts, the exact features used or architectural differences are not immediately clear, but it suggests an iteration towards improving the core model.
+-   **Conclusion:** An experimental output containing a potentially improved version of the main GAT-LSTM classifier.
+
+#### Investigation of `dump` Directory:
+-   **Contents:** Includes `feature_scaler_multiclass.pkl`, `feature_scaler.pkl`, `gnn_multiclass_temporal_model.pth`, and `gnn_multiclass_weighted_oversample_model.pth`.
+-   **Purpose:** This directory holds various experimental multiclass GNN models and their scalers. The filenames indicate explorations into handling temporal aspects and addressing class imbalance (e.g., `weighted_oversample`).
+-   **Conclusion:** Further experimental outputs related to optimizing the multiclass classification task, particularly concerning temporal dynamics and class distribution.
+
+#### Analysis of Feature Mismatch and Aggregation Inconsistencies:
+-   **Core Discrepancy:** The main operational model (`vm_shared/working_architecture/train_MC.py`) and its inference pipeline are hardcoded to use 7 features, while the offline data preparation script (`vm_shared/CIC-IDS-2017/graph_pipeline_cicids.py`) generates graph data with 78 features.
+-   **Aggregation Inconsistency:** Node feature aggregation methods differ: the 78-feature offline pipeline uses a different method (mean of in/out edge features) than the real-time pipeline (sum of incoming edge features for 7 features).
+-   **Impact:** This mismatch can lead to suboptimal performance and makes it difficult to ascertain if the model is being evaluated on data consistent with its training.
+
+#### Proposed Plan to Address Feature Mismatch:
+
+**Recommendation:** Start with **Option 1 (Align Offline Data Preparation with 7-Feature Model)**. This is the most straightforward approach to ensure consistency between training and inference environments.
+
+**Option 1: Align Offline Data Preparation with 7-Feature Model (Simplification)**
+1.  **Identify Exact 7 Features:** Pinpoint the precise 7 features used in `vm_shared/working_architecture/train_MC.py` and `vm_shared/working_architecture/MC_pipeline.py`.
+2.  **Modify `graph_pipeline_cicids.py` (78-feature version):** Update `vm_shared/CIC-IDS-2017/graph_pipeline_cicids.py` to only extract and process these 7 features (or their corresponding subsets from the original 78).
+3.  **Standardize Aggregation Logic:** Ensure the node feature aggregation logic in the modified `graph_pipeline_cicids.py` (offline) matches that in `vm_shared/working_architecture/MC_pipeline.py` (real-time, sum of incoming edge features).
+4.  **Retrain Model:** Retrain the `GAT-LSTM model` (`vm_shared/working_architecture/train_MC.py`) using the newly generated 7-feature dataset.
+5.  **Update Scaler:** Generate and save a new feature scaler (`standard_feature_scaler.pkl`) based on the consistent 7-feature dataset.
+6.  **Verify Performance:** Rigorously test the retrained model within the real-time pipeline to confirm performance improvements and consistency.
+
+**Option 2: Expand Real-time Inference to Utilize More Features (Enhancement)**
+(To be considered if Option 1 does not yield desired performance, due to higher complexity and potential real-time performance impacts.)
+1.  **Feasibility Study:** Assess real-time performance implications of processing 78 features.
+2.  **Standardize Aggregation Logic:** Unify node feature aggregation across both pipelines.
+3.  **Modify `train_MC.py`:** Adapt `vm_shared/working_architecture/train_MC.py` to accept and process 78 features.
+4.  **Retrain Model:** Retrain the model using the existing 78-feature datasets.
+5.  **Update Scaler:** Generate a new feature scaler for the 78-feature set.
+6.  **Modify `MC_pipeline.py`:** Ensure it correctly generates 78-feature graph sequences.
+7.  **Verify Performance & Latency:** Test the full system for accuracy and real-time latency.
+
+---
+### 2026-02-06 - Start of Implementation: Phase 1 - Environment Setup
+-   **Action:** Initiating installation of Python dependencies from `requirements.txt` into the designated virtual environment.
+-   **Result:** Python dependencies successfully installed.
+
+### 2026-02-06 - Implementation: Phase 1.1.3 - Install Network Emulation Software
+-   **Action:** User confirmed GNS3 installation.
+-   **Result:** GNS3 (network emulation software) installed. (Manual step performed by user).
+
+### 2026-02-06 - Implementation: Phase 1.2.1 - Design Network Topology
+-   **Action:** Designing the GNS3 network topology and creating a guide for the user.
+
+---
+
+### 2026-09-10 - CIPHER Project Revival: Deep Dive + Research + Planning
+
+-   **Action:** Full codebase archaeology across all 3 project generations (Gen 1: GAT-LSTM/Mininet, Gen 2: SST/Hadoop, Gen 3: CIPHER proposal).
+-   **Key Finding:** Gen 1 fatal flaw confirmed — 78-feature offline training vs 7-feature runtime inference. Never resolved.
+-   **Research:** Surveyed 2025-2026 SOTA in AI-NIDS. Key papers: HybridSAGETransformerGlobal, E-GraphSAGE, GRAL (RAG+LLM), CyberRAG. Modern datasets: NF-CSE-CIC-IDS2018-v2, IDS2025.
+-   **Result:** Full CIPHER implementation plan created with 24 citations, hard benchmark targets (Macro F1 >= 0.95, AUC-ROC >= 0.98 on NF-CSE-CIC-IDS2018-v2 multi-class), and 5-phase execution roadmap.
+
+### 2026-09-11 - CIPHER Phase 0: Environment Setup
+
+-   **GPU confirmed:** NVIDIA RTX 4060 Laptop GPU, 8.6 GB VRAM, CUDA 12.1.
+-   **Python:** 3.9.13 in venv at gnn_env_py39.
+-   **Packages installed:** scikit-learn, shap, stable-baselines3, gymnasium, chromadb, sentence-transformers, streamlit, pyvis, pyspark 4.0.4, pyarrow 21.0.0.
+-   **New files created:**
+    -   `src/__init__.py` — package initialiser
+    -   `src/graph_builder.py` — dual-format data pipeline (tabular + PyG HeteroData)
+    -   `src/cipher_model.py` — CIPHER model: GraphSAGE + SST + CrossAttentionFusion (3.58M params)
+    -   `train_cipher.py` — Phase A pre-train + Phase B fine-tune + evaluation pipeline
+    -   `requirements.txt` — updated with all CIPHER dependencies
+-   **Config updated:** GAT_LSTM_CONFIG, GATLSTM_FEATURES, checkpoint paths added to src/config.py.
+-   **Bugs fixed:**
+    -   `B, F = x.shape` shadowing `torch.nn.functional as F` in models.py pretrain_forward (renamed to n_feat)
+    -   Cross-attention head aggregation: sum-then-reshape vs proper concatenate (shapes now correct)
+    -   Windows cp1252 Unicode emoji errors replaced with ASCII across all new files
+-   **Smoke tests PASSED:**
+    -   GraphBuilder: 10 windows from 600s synthetic traffic, correct tabular (B,78) and graph (N,8) shapes
+    -   CIPHERModel: pretrain [4,78] recon, full forward [4,15] logits, [4,128] graph_emb, [4,256] fused_emb
+    -   train_cipher.py --smoke_test: Phase A (2ep) + Phase B (2ep) completed, checkpoint saved to models/
+-   **Status:** Phase 0 COMPLETE. Ready for real dataset download and full training.
+
+### NEXT STEPS:
+-   Download NF-CSE-CIC-IDS2018-v2 from https://rdm.uq.edu.au/files/d60b9028-5a67-11ec-bf63-0242ac130002
+-   Run: python train_cipher.py --phase both --data_path <parquet_path> --sample_frac 0.1 (quick sanity)
+-   Run: python train_cipher.py --phase both --data_path <parquet_path> (full 50-epoch training)

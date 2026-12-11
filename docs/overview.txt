@@ -1,0 +1,185 @@
+# Project Overview - Computer Networks Intrusion Detection
+
+## Project Title: Real-time Network Intrusion Detection System using GAT-LSTM
+
+## Current Status: Operational with Identified Data Discrepancies and Ongoing Experimental Refinements
+
+This document serves as a comprehensive overview and state file for the Real-time Network Intrusion Detection System project. It outlines the project's objectives, architecture, datasets, working methodology, and current development status.
+
+---
+
+### 1. Project Objective
+
+To develop and implement a real-time network intrusion detection system capable of identifying various types of network attacks using a hybrid Graph Attention Network (GAT) and Long Short-Term Memory (LSTM) model. The system aims to simulate a network environment, collect traffic data, process it into a graph representation, and classify network behavior as benign or malicious.
+
+---
+
+### 2. Working Methodology
+
+The project follows a methodology that integrates network simulation, data collection, offline model training, and real-time inference.
+
+#### 2.1. Overall Pipeline
+
+1.  **Network Simulation:** A virtual network environment is created using Mininet.
+2.  **Data Collection & Control:** A Ryu SDN controller manages network flows, collects statistics, and publishes this data in real-time.
+3.  **Data Processing Pipeline:** Raw network flow data is transformed into graph representations, with features aggregated at the node level. These graphs are then sequenced into rolling time windows.
+4.  **Model Inference:** The processed graph sequences are fed into a pre-trained GAT-LSTM model for real-time classification of network events.
+5.  **Output:** The system outputs predictions indicating the presence and type of network intrusion.
+
+#### 2.2. Key Components & Responsibilities
+
+-   **Mininet (`cicids_topo.py`):** Defines and simulates the network topology (e.g., users, servers, attackers).
+-   **Ryu SDN Controller (`MC_roller.py`):** Interacts with Mininet switches, collects flow statistics, and pushes data for processing.
+-   **Data Pipeline (`MC_pipeline.py`):** Consumes raw flow data, constructs graphs, aggregates node features, and creates graph sequences (15 graphs per sample).
+-   **Inference Engine (`MC_inf_engine.py`):** Loads the trained model and scaler, receives graph sequences, performs prediction, and publishes results.
+-   **Offline Data Preparation (`graph_pipeline_cicids.py` in `vm_shared/CIC-IDS-2017/`):** Processes historical network traffic (e.g., CIC-IDS-2017) into graph datasets for model training. (Note: Critical feature discrepancy identified).
+-   **Model Training (`train_MC.py` in `vm_shared/working_architecture/`):** Defines, trains, and saves the GAT-LSTM model for multi-class classification.
+-   **Experimental Areas (`_alpha_build`, `advanced_model`, `dump`):** These directories contain various experimental models, scalers, and data pipelines, exploring alternative approaches to anomaly detection (e.g., Temporal Graph Autoencoders) or optimizations for the multi-class GAT-LSTM model (e.g., handling class imbalance, temporal aspects, or robust scaling).
+
+---
+
+### 3. Datasets Used
+
+**Primary Dataset:** CIC-IDS-2017 (Canadian Institute for Cybersecurity Intrusion Detection System Dataset 2017)
+
+-   **Source:** Used for offline model training.
+-   **Features:** The `graph_pipeline_cicids.py` script extracts and processes 78 features from this dataset to construct graph representations.
+-   **Labels:** Includes benign traffic and various attack types (e.g., DDoS, PortScan, Infiltration).
+
+**Critical Discrepancy:** There is a significant mismatch between the 78 features processed by the offline data preparation script (`vm_shared/CIC-IDS-2017/graph_pipeline_cicids.py`) and the 7 features configured for use by the actual GAT-LSTM model (`vm_shared/working_architecture/train_MC.py`) and the real-time inference pipeline (`MC_pipeline.py`, `MC_inf_engine.py`). Furthermore, the node feature aggregation method in the offline pipeline (mean of in/out edge features) differs from the real-time pipeline (sum of incoming edge features). This inconsistency is a major concern for model consistency and performance.
+
+---
+
+### 4. Model Architecture
+
+The core of the intrusion detection system is a hybrid GAT-LSTM classifier.
+
+-   **Type:** GAT-LSTM (Graph Attention Network - Long Short-Term Memory)
+-   **Input:** A sequence of 15 graphs. Each graph represents a snapshot of network traffic.
+-   **Offline Data Preparation (78 Features):** Node features are derived from 78 flow features, typically using the mean of in/out edge features for aggregation.
+    -   **Real-time Pipeline (7 Features):** Node features are derived from 7 specific flow features, using the sum of incoming edge features for aggregation.
+-   **GAT Layers:** Processes individual graphs in the sequence, learning node embeddings by attending to their neighbors.
+-   **LSTM Layer:** Processes the sequence of graph embeddings produced by the GAT layers, capturing temporal dependencies in network behavior.
+-   **Output:** Classification into 8 categories (Benign or 7 types of attacks).
+-   **Experimental Models:** The `_alpha_build` directory contains `TemporalGraphAutoencoder` models for anomaly detection, using GCN and LSTM, with different feature sets (e.g., 4 direct node features or 4 aggregated edge features resulting in ~32 node features). The `advanced_model` and `dump` directories contain other GAT-LSTM variants, likely optimized for specific aspects of the multi-class problem (e.g., `gnn_multiclass_temporal_model.pth`, `gnn_multiclass_weighted_oversample_model.pth`).
+
+---
+
+### 5. Project Folder Architecture Overview
+
+-   `ambiguity_filter.pkl`: Likely a pickled object for filtering ambiguities.
+-   `An_example_of_the_beamer_package__1_.pdf`: Example PDF, possibly for presentations.
+-   `CN_execution_plan.pdf`: Execution plan document.
+-   `data_review.py`: Script for reviewing data.
+-   `dataset_class_distribution.png`: Image showing class distribution.
+-   `execution_plan_computer_networks.docx`: Another execution plan document.
+-   `final_formatted_ppt.pdf`: Final presentation in PDF.
+-   `final_presentation.docx`: Final presentation in DOCX.
+-   `gat_lstm_final_tuned_model.pth`: A trained model checkpoint.
+-   `graph_MC.py`: Graph-related functions (likely for Multi-Class).
+-   `independent_test_dataset.pkl`: Pickled independent test dataset.
+-   `standard_feature_scaler.pkl`: A saved feature scaler.
+-   `test_MC.py`: Script for testing the Multi-Class model.
+-   `train_MC.py`: Script for training the Multi-Class model.
+-   `visualization_dataset.py`: Script for dataset visualization.
+-   `_alpha_build/`: **Experimental Build Area.** Contains alternative models (Temporal Graph Autoencoders) and data pipelines focusing on fewer features (e.g., `feature_scaler_full.pkl`, `gnn_model_full_features.pth`, `graph_pipeline_cicids.py`, `testing.py`, `train_gnn.py`) and a simplified model subdirectory (`_simple_model/`). Primarily for anomaly detection experiments.
+-   `advanced_model/`: **Experimental Models.** Contains potentially optimized GAT-LSTM model (`gnn_lstm_optimized_model.pth`) and a robust feature scaler (`robust_feature_scaler.pkl`), likely representing a refined iteration of the main classification model.
+-   `bruh-_-/`: Another experimental or backup directory, mirroring `advanced_model` contents.
+-   `dump/`: **Experimental Models & Scalers.** Contains various feature scalers and multi-class temporal/weighted oversample models (`feature_scaler_multiclass.pkl`, `feature_scaler.pkl`, `gnn_multiclass_temporal_model.pth`, `gnn_multiclass_weighted_oversample_model.pth`), exploring different approaches for multiclass classification.
+-   `paper/`: Contains academic paper related documents (`A_5.pdf`, `our_paper.docx`, `our_paper.pdf`, `conference_101719.tex`, `reformatted_paper.tex`), diagrams, and a report template.
+-   `ppt/`: Contains presentation-related images and diagrams.
+-   `runs/`: Contains TensorBoard event logs from different experiments (`exp_0.0005_4`, `exp_optimized_0.0005_32`).
+-   `vm_shared/`: This directory appears to be critical for the operational components and shared resources.
+    -   `CIC-IDS-2017/`: Contains processed and raw CIC-IDS-2017 dataset files, including `graph_pipeline_cicids.py`.
+    -   `processed_graphs_cicids/`: Stores processed graph data (`graphs_cicids_multiclass_60s_window_RYU_ALIGNED.pkl`).
+    -   `working_architecture/`: **Crucial directory containing the core operational code** for the real-time system:
+        -   `cicids_topo.py`: Mininet topology script.
+        -   `gat_lstm_optimized_model.pth`: Optimized GAT-LSTM model.
+        -   `MC_inf_engine.py`: Multi-Class Inference Engine.
+        -   `MC_pipeline.py`: Multi-Class Data Pipeline.
+        -   `MC_roller.py`: Multi-Class Ryu Controller application.
+        -   `requirements.txt`: Python dependencies for this architecture.
+        -   `standard_feature_scaler.pkl`: Feature scaler for this architecture.
+        -   `train_MC.py`: Training script for this architecture.
+        -   `.venv/`: Python virtual environment.
+        -   `mininet/`: Mininet source code or related files.
+        -   `ryu/`: Ryu controller source code or related files.
+-   `working_model/`: Contains another optimized model and feature scaler.
+
+---
+
+### 6. Text-based Architecture Diagram (High-Level Pipeline)
+
+```
++-------------------+      +-------------------+      +---------------------+
+| Mininet Simulation|----->| Ryu SDN Controller|----->| Real-time Data      |
+| (`cicids_topo.py`) |      | (`MC_roller.py`)  |      | Processing Pipeline |
++-------------------+      |  (Flow Stats via  |      | (`MC_pipeline.py`)  |
+                           |       ZMQ)        |      | (Graph Construction,|
+                           +-------------------+      |  Feature Aggregation,|
+                                                      |  Graph Sequencing)  |
+                                                      +----------|----------+
+                                                                 |
+                                                                 V
+                                                      +---------------------+
+                                                      |  Inference Engine   |
+                                                      | (`MC_inf_engine.py`)|
+                                                      |  (Loads GAT-LSTM    |
+                                                      |   Model & Scaler)   |
+                                                      +----------|----------+
+                                                                 |
+                                                                 V
+                                                      +---------------------+
+                                                      | GAT-LSTM Model      |
+                                                      | (GAT-LSTM Classifier|
+                                                      |  - `train_MC.py`)   |
+                                                      | (Predicts 8 classes)|
+                                                      +----------|----------+
+                                                                 |
+                                                                 V
+                                                      +---------------------+
+                                                      | Intrusion Detection |
+                                                      |   Results (Alerts)  |
+                                                      +---------------------+
+
+
++-------------------------------------------------------------------------+
+|                               OFFLINE TRAINING                          |
++-------------------------------------------------------------------------+
++-----------------------+      +-----------------------+      +---------------------+
+| CIC-IDS-2017 Dataset  |----->| Offline Data Prep     |----->| GAT-LSTM Model      |
+| (Raw Traffic)         |      | (`graph_pipeline_cicids.py`)| (Training via       |
++-----------------------+      | (Graph Construction,  |      | `train_MC.py`)      |
+                               |  78 Features)         |      +---------------------+
+                               +-----------------------+
+```
+
+---
+
+### 7. Proposed Plan to Address Feature Mismatch and Inconsistencies
+
+**Problem Statement:**
+A critical discrepancy exists between the offline data preparation script (`vm_shared/CIC-IDS-2017/graph_pipeline_cicids.py`), which produces graphs with 78 features, and the real-time inference pipeline (`vm_shared/working_architecture/MC_pipeline.py`, `vm_shared/working_architecture/train_MC.py`), which uses only 7 features. Node feature aggregation methods also differ. This inconsistency can lead to suboptimal model performance and inconsistent data processing.
+
+**Recommendation:** Start with **Option 1 (Align Offline Data Preparation with 7-Feature Model)**. This is the most straightforward approach to ensure consistency between training and inference environments. If, after this alignment, performance is still not satisfactory, Option 2 can be considered.
+
+**Option 1: Align Offline Data Preparation with 7-Feature Model (Simplification)**
+*   **Goal:** Ensure the offline training data accurately reflects the 7 features and aggregation method used by the real-time inference model.
+*   **Steps:**
+    1.  **Identify Exact 7 Features:** Pinpoint the precise 7 features used in `vm_shared/working_architecture/train_MC.py` and `vm_shared/working_architecture/MC_pipeline.py`.
+    2.  **Modify `graph_pipeline_cicids.py` (78-feature version):** Update `vm_shared/CIC-IDS-2017/graph_pipeline_cicids.py` to only extract and process these 7 features (or their corresponding subsets from the original 78).
+    3.  **Standardize Aggregation Logic:** Ensure the node feature aggregation logic in the modified `graph_pipeline_cicids.py` (offline) matches that in `vm_shared/working_architecture/MC_pipeline.py` (i.e., sum of incoming edge features).
+    4.  **Retrain Model:** Retrain the `GAT-LSTM model` (`vm_shared/working_architecture/train_MC.py`) using the newly generated 7-feature dataset.
+    5.  **Update Scaler:** Generate and save a new feature scaler (`standard_feature_scaler.pkl`) based on the consistent 7-feature dataset.
+    6.  **Verify Performance:** Rigorously test the retrained model within the real-time pipeline to confirm performance improvements and consistency.
+
+**Option 2: Expand Real-time Inference to Utilize More Features (Enhancement)**
+*   **Goal:** Leverage the richer 78-feature dataset for potentially improved detection accuracy. (More complex, higher risk).
+*   **Steps:**
+    1.  **Feasibility Study:** Assess real-time performance implications of processing 78 features.
+    2.  **Standardize Aggregation Logic:** Unify node feature aggregation across both pipelines.
+    3.  **Modify `train_MC.py`:** Adapt `vm_shared/working_architecture/train_MC.py` to accept and process 78 features.
+    4.  **Retrain Model:** Retrain the model using the existing 78-feature datasets.
+    5.  **Update Scaler:** Generate a new feature scaler for the 78-feature set.
+    6.  **Modify `MC_pipeline.py`:** Ensure it correctly generates 78-feature graph sequences.
+    7.  **Verify Performance & Latency:** Test the full system for accuracy and real-time latency.

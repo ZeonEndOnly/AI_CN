@@ -1,0 +1,34 @@
+{
+  "Experiment_1_Cross_Domain_DDoS": {
+    "dataset_source": "CIC-IDS-2017 (Friday-DDoS)",
+    "sample_size": 30000,
+    "true_attack_count": 17058,
+    "true_benign_count": 12942,
+    "Detection_Rate_Recall": 0.4386,
+    "Accuracy": 0.5321,
+    "Precision": 0.6265,
+    "F1_Score": 0.516,
+    "False_Alarm_Rate_FPR": 0.3445
+  },
+  "Experiment_2_Zero_Day_PortScan": {
+    "dataset_source": "CIC-IDS-2017 (Friday-PortScan)",
+    "sample_size": 30000,
+    "zero_day_attack_name": "PortScan (Unseen in 2018 Training Set)",
+    "portscan_flow_count": 16634,
+    "benign_flow_count": 13366,
+    "Self_Supervised_Anomaly_AUC_ROC": 0.4427,
+    "Benign_Mean_Reconstruction_MSE": 3347.0422,
+    "PortScan_Mean_Reconstruction_MSE": 9.9364,
+    "Zero_Day_Flagging_Rate_Recall": 0.1374,
+    "Overall_Accuracy": 0.3669
+  },
+  "Experiment_3_Cross_Tool_DoS": {
+    "dataset_source": "CIC-IDS-2017 (Wednesday-DoS)",
+    "sample_size": 30000,
+    "true_dos_attack_count": 10963,
+    "true_benign_count": 19037,
+    "Detection_Rate_Recall": 0.5234,
+    "Accuracy": 0.5982,
+    "F1_Score": 0.4877
+  }
+}
