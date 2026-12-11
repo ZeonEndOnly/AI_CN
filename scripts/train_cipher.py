@@ -13,10 +13,16 @@ Usage
   # Quick smoke test (5 epochs, CPU, synthetic data)
   python train_cipher.py --smoke_test
 
-Benchmark targets (NF-CSE-CIC-IDS2018-v2, multi-class):
-  Macro F1   >= 0.95
-  Accuracy   >= 97%
-  AUC-ROC    >= 0.98 (macro OvR)
+  # Leakage-aware evaluation (defaults): per-class blocked split, no shortcut features
+  python scripts/train_cipher.py --phase both --data_path data/NF-CSE-CIC-IDS2018-v2.parquet \
+                                 --split blocked --feature_set no_shortcuts
+
+  Compare against classical models on the identical split with
+  scripts/benchmark_baselines.py --split blocked --feature_sets no_shortcuts.
+  Test metrics are written to docs/results/cipher_<split>_<feature_set>.json.
+
+Note: the original targets (macro-F1 >= 0.95) came from random-split papers.
+Under leakage-aware splits expect much lower numbers for every model.
 
 Citation:
   Dataset: Sarhan et al. (2022). Mobile Networks & Apps.
@@ -47,13 +53,15 @@ from sklearn.preprocessing import label_binarize
 from tqdm import tqdm
 
 # ── Project imports ────────────────────────────────────────────────────────
-sys.path.insert(0, str(Path(__file__).parent))
 from src.cipher_model import build_cipher_model, CIPHERModel
-from src.graph_builder import GraphBuilder, load_nf_parquet
 from src.config import (
-    SST_CONFIG, CICIDS2018_CLASS_LABELS, NUM_CLASSES, DEVICE,
-    SST_PRETRAIN_CKPT, SST_FINETUNE_CKPT, SST_SCALER_PATH, MODELS_DIR
+    SST_CONFIG, CICIDS2018_CLASS_LABELS, NUM_CLASSES, DEVICE, SEED,
+    MODELS_DIR, RESULTS_DIR, SCALER_PATH, META_PATH,
+    CIPHER_PRETRAIN_CKPT, CIPHER_FINETUNE_CKPT,
 )
+from src.data import FEATURE_SETS, find_timestamp_column, get_feature_columns, load_netflow, to_matrix
+from src.evaluation.metrics import compute_metrics
+from src.evaluation.splits import STRATEGIES, describe_split, make_split
 
 logging.basicConfig(
     level=logging.INFO,
@@ -62,9 +70,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger("train_cipher")
 
-CIPHER_PRETRAIN_CKPT = os.path.join(MODELS_DIR, "cipher_pretrained.pth")
-CIPHER_FINETUNE_CKPT = os.path.join(MODELS_DIR, "cipher_finetuned.pth")
-SCALER_PATH          = os.path.join(MODELS_DIR, "cipher_scaler.pkl")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -74,115 +79,97 @@ SCALER_PATH          = os.path.join(MODELS_DIR, "cipher_scaler.pkl")
 def load_and_preprocess(
     data_path: str,
     sample_frac: float = 1.0,
-    val_split: float = 0.15,
-    test_split: float = 0.10,
+    val_frac: float = 0.15,
+    test_frac: float = 0.15,
+    split_strategy: str = "blocked",
+    feature_set: str = "no_shortcuts",
+    seed: int = SEED,
 ):
     """
-    Load NF Parquet data, fit StandardScaler, split into train/val/test.
+    Load NetFlow data, split it with a leakage-aware strategy, fit the scaler on
+    the training rows only.
+
+    Uses the same loader, feature sets and split code as
+    scripts/benchmark_baselines.py, so the numbers are directly comparable.
 
     Returns
     -------
-    Tuple of (X_train, X_val, X_test, y_train, y_val, y_test, scaler, class_weights)
-    All X tensors: shape (N, 77). All y tensors: shape (N,) long.
-    class_weights: (C,) float tensor for weighted cross-entropy.
+    (X_train, X_val, X_test, y_train, y_val, y_test, scaler, class_weights, info)
     """
+    import gc
+    import json
     import pickle
     from sklearn.preprocessing import StandardScaler
+    from sklearn.utils.class_weight import compute_class_weight
 
     logger.info("Loading data from: %s", data_path)
-    df = load_nf_parquet(data_path, sample_frac=sample_frac)
-
-    # Select 77 features (fill missing with 0)
-    from src.config import CICIDS2018_FEATURES
-    feature_cols = [c for c in CICIDS2018_FEATURES if c in df.columns]
-    missing = set(CICIDS2018_FEATURES) - set(feature_cols)
-    if missing:
-        logger.warning("Missing %d features: %s. Padding with zeros.", len(missing), list(missing)[:5])
-        for col in missing:
-            df[col] = 0.0
-        feature_cols = CICIDS2018_FEATURES
-
-    import gc
-    
-    # Process mostly in-place to save System RAM
-    df.fillna(0, inplace=True)
-    X_raw = df[feature_cols].values.astype(np.float32)
-    y_raw = df["label_id"].values.astype(int)
-    
+    df = load_netflow(data_path, sample_frac=sample_frac, seed=seed)
+    feature_cols = get_feature_columns(feature_set)
+    ts_col = find_timestamp_column(df)
+    y_raw = df["label_id"].to_numpy(dtype=np.int64)
+    split = make_split(
+        split_strategy, y_raw, val_frac, test_frac,
+        timestamps=df[ts_col].to_numpy() if ts_col else None, seed=seed,
+    )
+    split_info = describe_split(split, y_raw, CICIDS2018_CLASS_LABELS)
+    X_raw = to_matrix(df, feature_cols)
     del df
     gc.collect()
 
-    # In-place infinity replacement and clipping
-    np.nan_to_num(X_raw, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
-    f32_max = np.finfo(np.float32).max
-    np.clip(X_raw, -f32_max, f32_max, out=X_raw)
-
-    # Train/val/test split (stratified)
-    from sklearn.model_selection import train_test_split
-    X_tv, X_test, y_tv, y_test = train_test_split(
-        X_raw, y_raw, test_size=test_split, stratify=y_raw, random_state=42
-    )
-    del X_raw, y_raw
-    gc.collect()
-    
-    X_train, X_val, y_train, y_val = train_test_split(
-        X_tv, y_tv, test_size=val_split / (1 - test_split), stratify=y_tv, random_state=42
-    )
-    del X_tv, y_tv
+    X_train, y_train = X_raw[split.train], y_raw[split.train]
+    X_val, y_val = X_raw[split.val], y_raw[split.val]
+    X_test, y_test = X_raw[split.test], y_raw[split.test]
+    del X_raw
     gc.collect()
 
-    # Fit scaler on training data only in-place
+    # Fit scaler on training data only
     scaler = StandardScaler(copy=False)
     X_train = scaler.fit_transform(X_train)
-    X_val   = scaler.transform(X_val)
-    X_test  = scaler.transform(X_test)
-    gc.collect()
+    X_val = scaler.transform(X_val)
+    X_test = scaler.transform(X_test)
 
-    # Save scaler
     os.makedirs(MODELS_DIR, exist_ok=True)
     with open(SCALER_PATH, "wb") as f:
         pickle.dump(scaler, f)
-    logger.info("Scaler saved → %s", SCALER_PATH)
+    info = {
+        "feature_set": feature_set,
+        "features": feature_cols,
+        "split": split_info,
+        "sample_frac": sample_frac,
+        "seed": seed,
+        "data": os.path.basename(data_path),
+    }
+    with open(META_PATH, "w") as f:
+        json.dump(info, f, indent=2)
+    logger.info("Scaler saved → %s | metadata → %s", SCALER_PATH, META_PATH)
 
-    # ── Class weights for CrossEntropyLoss ────────────────────────────────
-    # Use sklearn 'balanced' strategy: w_c = n_samples / (n_classes * count_c)
-    # This gives sane ratios (~35-50x) instead of raw inverse freq (35,000x).
-    # Raw 1/count causes loss explosion: denominator → 0 → gradient → 0.
-    from sklearn.utils.class_weight import compute_class_weight
+    # ── Class weights: sklearn 'balanced', capped at 50x the smallest ─────
     label_counts = np.bincount(y_train, minlength=NUM_CLASSES).astype(float)
-    label_counts = np.where(label_counts == 0, 1, label_counts)  # avoid div/0
-    
     present_classes = np.where(label_counts > 1)[0]
     cw_array = np.ones(NUM_CLASSES, dtype=np.float32)
     if len(present_classes) > 1:
-        computed = compute_class_weight(
-            class_weight='balanced',
+        cw_array[present_classes] = compute_class_weight(
+            class_weight="balanced",
             classes=present_classes,
-            y=y_train[np.isin(y_train, present_classes)]
+            y=y_train[np.isin(y_train, present_classes)],
         )
-        cw_array[present_classes] = computed
-    
-    # Cap weights so rare classes don't blow up gradients beyond 50x majority
     max_weight = cw_array[cw_array > 0].min() * 50
     cw_array = np.clip(cw_array, 0, max_weight)
     class_weights = torch.tensor(cw_array, dtype=torch.float32).to(DEVICE)
-    
-    logger.info("Class weights (min=%.3f, max=%.3f, ratio=%.1fx):",
-                class_weights.min().item(), class_weights.max().item(),
-                (class_weights.max() / class_weights.min()).item())
 
     logger.info(
-        "Data split | train=%d val=%d test=%d | classes: %s",
-        len(X_train), len(X_val), len(X_test),
-        dict(zip(range(NUM_CLASSES), label_counts.astype(int).tolist()))
+        "Split %s | train=%d val=%d test=%d | features=%s (%d)",
+        split.strategy, len(X_train), len(X_val), len(X_test), feature_set, len(feature_cols),
     )
+    if split_info["missing_from_train"]:
+        logger.warning("Classes missing from train: %s", split_info["missing_from_train"])
 
     return (
         torch.tensor(X_train), torch.tensor(X_val), torch.tensor(X_test),
         torch.tensor(y_train, dtype=torch.long),
-        torch.tensor(y_val,   dtype=torch.long),
-        torch.tensor(y_test,  dtype=torch.long),
-        scaler, class_weights,
+        torch.tensor(y_val, dtype=torch.long),
+        torch.tensor(y_test, dtype=torch.long),
+        scaler, class_weights, info,
     )
 
 
@@ -497,7 +484,19 @@ def evaluate(
     )
     logger.info("\n%s", report)
 
+    # Same metric code as scripts/benchmark_baselines.py
+    metrics = compute_metrics(
+        y_true, y_pred, y_probs, CICIDS2018_CLASS_LABELS, labels=list(range(NUM_CLASSES))
+    )
+    logger.info(
+        "Attack detection rate %.4f | false alarms per 10k benign %.1f | balanced acc %.4f",
+        metrics["attack_detection_rate"] or 0.0,
+        metrics["false_alarms_per_10k_benign"] or 0.0,
+        metrics["balanced_accuracy"],
+    )
+
     return {
+        "metrics":     metrics,
         "accuracy":    accuracy,
         "macro_f1":    macro_f1,
         "weighted_f1": weighted_f1,
@@ -529,6 +528,14 @@ def parse_args():
     p.add_argument("--finetune_lr",   type=float, default=3e-4)
     p.add_argument("--sample_frac",   type=float, default=0.3,
                    help="Fraction of data to use (0.3 = 5.1M rows, fits in RAM)")
+    p.add_argument("--split", choices=STRATEGIES, default="blocked",
+                   help="blocked (default, per-class contiguous), temporal (needs timestamps), "
+                        "or random (legacy, inflates scores)")
+    p.add_argument("--feature_set", choices=list(FEATURE_SETS), default="no_shortcuts",
+                   help="no_shortcuts drops ports, DNS query id and TTLs")
+    p.add_argument("--val_frac",      type=float, default=0.15)
+    p.add_argument("--test_frac",     type=float, default=0.15)
+    p.add_argument("--seed",          type=int, default=SEED)
     p.add_argument("--smoke_test",    action="store_true",
                    help="Run quick 2-epoch test with synthetic data (no data_path needed)")
     return p.parse_args()
@@ -536,6 +543,7 @@ def parse_args():
 
 def main():
     args = parse_args()
+    os.makedirs(MODELS_DIR, exist_ok=True)
     device = DEVICE
     logger.info("Device: %s", device)
     if device.type == "cuda":
@@ -591,9 +599,14 @@ def main():
 
     (X_train, X_val, X_test,
      y_train, y_val, y_test,
-     scaler, class_weights) = load_and_preprocess(
+     scaler, class_weights, data_info) = load_and_preprocess(
         args.data_path,
         sample_frac=args.sample_frac,
+        val_frac=args.val_frac,
+        test_frac=args.test_frac,
+        split_strategy=args.split,
+        feature_set=args.feature_set,
+        seed=args.seed,
     )
 
     # Fine-tune loader: plain shuffle — class imbalance handled by class_weights
@@ -606,7 +619,7 @@ def main():
     val_loader  = make_loader(X_val,  y_val,  args.batch_size, shuffle=False)
     test_loader = make_loader(X_test, y_test, args.batch_size, shuffle=False)
 
-    model = build_cipher_model(device=device)
+    model = build_cipher_model(device=device, num_features=len(data_info["features"]))
 
     # ── Phase A: Pre-training ─────────────────────────────────────────────
     if args.phase in ("pretrain", "both"):
@@ -641,6 +654,13 @@ def main():
         logger.info("  Accuracy:   %.4f", test_results["accuracy"])
         logger.info("  Macro F1:   %.4f  ← primary benchmark metric", test_results["macro_f1"])
         logger.info("  AUC-ROC:    %.4f", test_results["auc_roc"])
+
+        import json
+        os.makedirs(RESULTS_DIR, exist_ok=True)
+        out_path = os.path.join(RESULTS_DIR, f"cipher_{args.split}_{args.feature_set}.json")
+        with open(out_path, "w") as f:
+            json.dump({"data": data_info, "results": {"CIPHER": test_results["metrics"]}}, f, indent=2)
+        logger.info("Test metrics written to %s", out_path)
 
 
 if __name__ == "__main__":

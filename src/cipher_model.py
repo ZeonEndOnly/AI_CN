@@ -490,10 +490,18 @@ class CIPHERModel(nn.Module):
 def build_cipher_model(
     recon_weight: float = 0.2,
     device: torch.device = DEVICE,
+    num_features: Optional[int] = None,
 ) -> CIPHERModel:
-    """Build a CIPHER model with default config and move to device."""
+    """Build a CIPHER model with default config and move to device.
+
+    num_features overrides SST_CONFIG["num_features"] (e.g. 36 for the
+    no_shortcuts feature set). It must match the checkpoint being loaded.
+    """
+    sst_cfg = dict(SST_CONFIG)
+    if num_features is not None:
+        sst_cfg["num_features"] = num_features
     model = CIPHERModel(
-        sst_cfg       = SST_CONFIG,
+        sst_cfg       = sst_cfg,
         graph_node_dim = 8,
         graph_edge_dim = 8,
         graph_hidden   = 64,

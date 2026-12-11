@@ -1,0 +1,45 @@
+[project]
+name = "cipher-nids"
+version = "0.2.0"
+description = "CIPHER: network intrusion detection with a self-supervised flow Transformer, SHAP explanations, an LLM analyst and human-approved response"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "torch>=2.4",
+    "torch_geometric>=2.6",
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "pyarrow>=15",
+    "scikit-learn>=1.4",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+baselines = ["xgboost>=2.0"]
+xai = ["shap>=0.45"]
+llm = ["chromadb>=0.5", "requests>=2.31"]
+rl = ["stable-baselines3>=2.3", "gymnasium>=0.29"]
+dev = ["pytest>=8", "ruff>=0.6"]
+all = ["cipher-nids[baselines,xai,llm,rl,dev]"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["src*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+# Correctness checks only (syntax errors, undefined names, bad comparisons).
+# Style cleanup of the older modules is tracked separately.
+select = ["E9", "F63", "F7", "F82"]

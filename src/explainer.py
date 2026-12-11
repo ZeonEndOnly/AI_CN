@@ -49,7 +49,8 @@ class CIPHERWrapper(nn.Module):
 
 
 class CIPHERExplainer:
-    def __init__(self, model: nn.Module, background_data: torch.Tensor, device: torch.device):
+    def __init__(self, model: nn.Module, background_data: torch.Tensor, device: torch.device,
+                 feature_names: List[str] = None):
         """
         Initialize the SHAP explainer.
         
@@ -75,7 +76,7 @@ class CIPHERExplainer:
             # for PyTorch transformers and avoids the additivity errors of DeepExplainer.
             self.explainer = shap.GradientExplainer(self.wrapper, background_data)
             
-        self.feature_names = CICIDS2018_FEATURES
+        self.feature_names = list(feature_names) if feature_names else CICIDS2018_FEATURES
         self.class_names = [k for k, v in sorted(CICIDS2018_LABEL_MAP.items(), key=lambda item: item[1])]
 
     def explain_instance(self, x_tensor: torch.Tensor, top_k: int = 5) -> Dict[str, Any]:

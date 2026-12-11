@@ -325,7 +325,11 @@ def load_nf_parquet(path: str, sample_frac: float = 1.0) -> pd.DataFrame:
         # Convert all to lower for robust matching against config map keys
         raw_labels = df["Attack"].str.strip().str.lower()
         map_lower = {k.lower(): v[1] for k, v in _raw_label_map_extended().items()}
-        df["label_id"] = raw_labels.map(map_lower).fillna(0).astype(int)
+        mapped = raw_labels.map(map_lower)
+        unknown = sorted(raw_labels[mapped.isna()].unique())
+        if unknown:
+            raise ValueError(f"Unknown attack labels {unknown}; refusing to treat them as Benign")
+        df["label_id"] = mapped.astype(int)
     elif "label_id" not in df.columns:
         df["label_id"] = 0
 

@@ -22,7 +22,9 @@ from src.rl_env import NetworkDefenseEnv
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 logger = logging.getLogger(__name__)
 
-MODELS_DIR = os.path.join(os.path.dirname(__file__), "models")
+from src.config import MODELS_DIR
+
+# Save next to the other checkpoints (was scripts/models/, which the demo never read)
 os.makedirs(MODELS_DIR, exist_ok=True)
 RL_MODEL_PATH = os.path.join(MODELS_DIR, "ppo_cipher_agent")
 

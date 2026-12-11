@@ -1,112 +1,91 @@
 """
-config.py — Central configuration for CIC-IDS-2018 Big Data Pipeline.
-All scripts import constants from here.
+config.py — Central configuration for CIPHER.
 
-Dataset: CSE-CIC-IDS2018 (Canadian Institute for Cybersecurity)
-  - ~21 GB uncompressed CSV
-  - 16.2 million network flow records
-  - 80 columns (77 features + label + leakage cols)
-  - 14 attack categories + Benign
-  - Source: s3://cse-cic-ids2018/
+Dataset: NF-CSE-CIC-IDS2018-v2 (UQ NetFlow v2 feature set, 43 columns
+including source and destination IPs). The model uses the 41 non-identifier
+features listed in CICIDS2018_FEATURES. The NetFlow v3 release of the same
+dataset adds temporal features; see src/data.py for how they are detected.
 
-Hadoop Stack:
-  HDFS   → stores raw CSVs and all processed outputs
-  Hive   → schema management + SQL-style EDA queries
-  PySpark → distributed ETL (Stage 3)
-  Parquet → columnar output format (60% size reduction vs. CSV)
+Legacy Hadoop / GAT-LSTM settings are kept at the bottom so the code under
+legacy/ still documents what it used.
 """
 
-import torch
 import os
 
-# ─────────────────────────────────────────────
-# HADOOP / HDFS PATHS
-# ─────────────────────────────────────────────
-HDFS_HOST        = os.environ.get("HDFS_HOST", "hdfs://localhost:9000")
-HDFS_RAW_DIR     = "/ids2018/raw"            # Stage 1: raw CSVs land here
-HDFS_PARQUET_DIR = "/ids2018/parquet"        # Stage 3: cleaned Parquet output
-HDFS_ORC_DIR     = "/ids2018/processed"      # Stage 3: ORC for Hive table
-HDFS_STATS_DIR   = "/ids2018/stats"          # Stage 3: feature statistics JSON
-HDFS_MODEL_DIR   = "/ids2018/models"         # Stage 4: model checkpoints
-
-# HDFS full URIs
-HDFS_RAW_URI     = HDFS_HOST + HDFS_RAW_DIR
-HDFS_PARQUET_URI = HDFS_HOST + HDFS_PARQUET_DIR
-HDFS_ORC_URI     = HDFS_HOST + HDFS_ORC_DIR
-HDFS_STATS_URI   = HDFS_HOST + HDFS_STATS_DIR
-HDFS_MODEL_URI   = HDFS_HOST + HDFS_MODEL_DIR
-
-# Hive
-HIVE_DATABASE    = "ids2018"
-HIVE_RAW_TABLE   = "raw_flows"
-HIVE_ORC_TABLE   = "processed_flows_orc"
+import torch
 
 # ─────────────────────────────────────────────
-# LOCAL PATHS (for model checkpoints + dev)
+# PATHS
 # ─────────────────────────────────────────────
-ROOT_DIR        = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODELS_DIR      = os.path.join(ROOT_DIR, "models")
-os.makedirs(MODELS_DIR, exist_ok=True)
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+DATA_DIR = os.path.join(PROJECT_ROOT, "data")
+MODELS_DIR = os.path.join(PROJECT_ROOT, "models")
+RESULTS_DIR = os.path.join(PROJECT_ROOT, "docs", "results")
 
+DEFAULT_DATA_PATH = os.path.join(DATA_DIR, "NF-CSE-CIC-IDS2018-v2.parquet")
+
+SCALER_PATH = os.path.join(MODELS_DIR, "cipher_scaler.pkl")
+META_PATH = os.path.join(MODELS_DIR, "cipher_meta.json")
+CIPHER_PRETRAIN_CKPT = os.path.join(MODELS_DIR, "cipher_pretrained.pth")
+CIPHER_FINETUNE_CKPT = os.path.join(MODELS_DIR, "cipher_finetuned.pth")
+RL_MODEL_PATH = os.path.join(MODELS_DIR, "ppo_cipher_agent.zip")
+
+# Older names kept for scripts that still import them
 SST_PRETRAIN_CKPT = os.path.join(MODELS_DIR, "sst_pretrained.pth")
 SST_FINETUNE_CKPT = os.path.join(MODELS_DIR, "sst_finetuned.pth")
-SST_SCALER_PATH   = os.path.join(MODELS_DIR, "sst_scaler.pkl")
+SST_SCALER_PATH = os.path.join(MODELS_DIR, "sst_scaler.pkl")
 
 # ─────────────────────────────────────────────
-# CIC-IDS-2018 FEATURE DEFINITIONS
+# RUNTIME
 # ─────────────────────────────────────────────
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+SEED = 42
 
-# Columns to DROP (data leakage — model must learn traffic patterns, not IPs/timestamps)
-LEAKAGE_COLS = {
-    'src_ip', 'dst_ip', 'src_port', 'timestamp', 'flow_id',
-    'src ip', 'dst ip', 'src port', 'flow id',
-}
-
-# 77 feature columns used for model input
+# ─────────────────────────────────────────────
+# NETFLOW v2 FEATURES
+# ─────────────────────────────────────────────
+# 41 model features: the 43 NetFlow v2 columns minus IPV4_SRC_ADDR / IPV4_DST_ADDR.
 CICIDS2018_FEATURES = [
-    'L4_SRC_PORT', 'L4_DST_PORT', 'PROTOCOL', 'L7_PROTO', 'IN_BYTES', 'IN_PKTS', 
-    'OUT_BYTES', 'OUT_PKTS', 'TCP_FLAGS', 'CLIENT_TCP_FLAGS', 'SERVER_TCP_FLAGS', 
-    'FLOW_DURATION_MILLISECONDS', 'DURATION_IN', 'DURATION_OUT', 'MIN_TTL', 'MAX_TTL', 
-    'LONGEST_FLOW_PKT', 'SHORTEST_FLOW_PKT', 'MIN_IP_PKT_LEN', 'MAX_IP_PKT_LEN', 
-    'SRC_TO_DST_SECOND_BYTES', 'DST_TO_SRC_SECOND_BYTES', 'RETRANSMITTED_IN_BYTES', 
-    'RETRANSMITTED_IN_PKTS', 'RETRANSMITTED_OUT_BYTES', 'RETRANSMITTED_OUT_PKTS', 
-    'SRC_TO_DST_AVG_THROUGHPUT', 'DST_TO_SRC_AVG_THROUGHPUT', 'NUM_PKTS_UP_TO_128_BYTES', 
-    'NUM_PKTS_128_TO_256_BYTES', 'NUM_PKTS_256_TO_512_BYTES', 'NUM_PKTS_512_TO_1024_BYTES', 
-    'NUM_PKTS_1024_TO_1514_BYTES', 'TCP_WIN_MAX_IN', 'TCP_WIN_MAX_OUT', 'ICMP_TYPE', 
-    'ICMP_IPV4_TYPE', 'DNS_QUERY_ID', 'DNS_QUERY_TYPE', 'DNS_TTL_ANSWER', 'FTP_COMMAND_RET_CODE'
+    "L4_SRC_PORT", "L4_DST_PORT", "PROTOCOL", "L7_PROTO", "IN_BYTES", "IN_PKTS",
+    "OUT_BYTES", "OUT_PKTS", "TCP_FLAGS", "CLIENT_TCP_FLAGS", "SERVER_TCP_FLAGS",
+    "FLOW_DURATION_MILLISECONDS", "DURATION_IN", "DURATION_OUT", "MIN_TTL", "MAX_TTL",
+    "LONGEST_FLOW_PKT", "SHORTEST_FLOW_PKT", "MIN_IP_PKT_LEN", "MAX_IP_PKT_LEN",
+    "SRC_TO_DST_SECOND_BYTES", "DST_TO_SRC_SECOND_BYTES", "RETRANSMITTED_IN_BYTES",
+    "RETRANSMITTED_IN_PKTS", "RETRANSMITTED_OUT_BYTES", "RETRANSMITTED_OUT_PKTS",
+    "SRC_TO_DST_AVG_THROUGHPUT", "DST_TO_SRC_AVG_THROUGHPUT", "NUM_PKTS_UP_TO_128_BYTES",
+    "NUM_PKTS_128_TO_256_BYTES", "NUM_PKTS_256_TO_512_BYTES", "NUM_PKTS_512_TO_1024_BYTES",
+    "NUM_PKTS_1024_TO_1514_BYTES", "TCP_WIN_MAX_IN", "TCP_WIN_MAX_OUT", "ICMP_TYPE",
+    "ICMP_IPV4_TYPE", "DNS_QUERY_ID", "DNS_QUERY_TYPE", "DNS_TTL_ANSWER", "FTP_COMMAND_RET_CODE",
 ]
 
-# Label mapping: raw CSV string → (canonical name, integer ID)
+# Label mapping: lower-cased raw `Attack` string → (canonical name, integer ID)
 CICIDS2018_LABEL_MAP_RAW = {
-    'benign':                    ('Benign',                    0),
-    'dos attacks-hulk':          ('DoS attacks-Hulk',          1),
-    'dos attacks-slowhttptest':  ('DoS attacks-SlowHTTPTest',  2),
-    'dos attacks-slowloris':     ('DoS attacks-Slowloris',     3),
-    'dos attacks-goldeneye':     ('DoS attacks-GoldenEye',     4),
-    'ddos attacks-loic-http':    ('DDoS attacks-LOIC-HTTP',    5),
-    'ddos attack-hoic':          ('DDOS attack-HOIC',          6),
-    'ddos attack-loic-udp':      ('DDOS attack-LOIC-UDP',      7),
-    'brute force -web':          ('Brute Force -Web',          8),
-    'brute force -xss':          ('Brute Force -XSS',          9),
-    'sql injection':             ('SQL Injection',             10),
-    'ftp-bruteforce':            ('FTP-BruteForce',           11),
-    'ssh-bruteforce':            ('SSH-Bruteforce',           12),
-    'infilteration':             ('Infilteration',            13),
-    'bot':                       ('Bot',                      14),
+    "benign":                   ("Benign",                   0),
+    "dos attacks-hulk":         ("DoS attacks-Hulk",         1),
+    "dos attacks-slowhttptest": ("DoS attacks-SlowHTTPTest", 2),
+    "dos attacks-slowloris":    ("DoS attacks-Slowloris",    3),
+    "dos attacks-goldeneye":    ("DoS attacks-GoldenEye",    4),
+    "ddos attacks-loic-http":   ("DDoS attacks-LOIC-HTTP",   5),
+    "ddos attack-hoic":         ("DDOS attack-HOIC",         6),
+    "ddos attack-loic-udp":     ("DDOS attack-LOIC-UDP",     7),
+    "brute force -web":         ("Brute Force -Web",         8),
+    "brute force -xss":         ("Brute Force -XSS",         9),
+    "sql injection":            ("SQL Injection",            10),
+    "ftp-bruteforce":           ("FTP-BruteForce",           11),
+    "ssh-bruteforce":           ("SSH-Bruteforce",           12),
+    "infilteration":            ("Infilteration",            13),
+    "bot":                      ("Bot",                      14),
 }
 
-# id → canonical name
-CICIDS2018_CLASS_LABELS = {v[1]: v[0] for v in CICIDS2018_LABEL_MAP_RAW.values()}
-# canonical name → id
-CICIDS2018_LABEL_MAP    = {v[0]: v[1] for v in CICIDS2018_LABEL_MAP_RAW.values()}
-
-NUM_CLASSES = len(CICIDS2018_CLASS_LABELS)   # 15
+CICIDS2018_CLASS_LABELS = {v[1]: v[0] for v in CICIDS2018_LABEL_MAP_RAW.values()}  # id → name
+CICIDS2018_LABEL_MAP = {v[0]: v[1] for v in CICIDS2018_LABEL_MAP_RAW.values()}     # name → id
+NUM_CLASSES = len(CICIDS2018_CLASS_LABELS)  # 15
 
 # ─────────────────────────────────────────────
-# SST MODEL HYPERPARAMETERS
+# SST TRANSFORMER HYPERPARAMETERS
 # ─────────────────────────────────────────────
 SST_CONFIG = {
-    "num_features":       len(CICIDS2018_FEATURES),  # 77
+    "num_features":       len(CICIDS2018_FEATURES),  # 41 (overridden per feature set)
     "num_classes":        NUM_CLASSES,               # 15
     "d_model":            256,
     "nhead":              8,
@@ -123,9 +102,8 @@ SST_CONFIG = {
 }
 
 # ─────────────────────────────────────────────
-# GAT-LSTM MODEL HYPERPARAMETERS (Gen 1 baseline)
+# LEGACY: GAT-LSTM (Gen 1, CIC-IDS-2017) and Hadoop pipeline (Gen 2)
 # ─────────────────────────────────────────────
-# Feature set used by the old multi-class GAT-LSTM model (35 features)
 GATLSTM_FEATURES = [
     "flow_duration", "flow_byts_s", "flow_pkts_s",
     "fwd_pkt_len_mean", "bwd_pkt_len_mean", "fwd_pkt_len_std", "bwd_pkt_len_std",
@@ -142,30 +120,10 @@ GAT_LSTM_CONFIG = {
     "in_channels":     len(GATLSTM_FEATURES),  # 35
     "gat_out":         64,
     "lstm_hidden":     96,
-    "num_classes":     NUM_CLASSES,             # 15
+    "num_classes":     NUM_CLASSES,
     "dropout":         0.3,
     "heads":           2,
     "sequence_length": 15,
 }
 
-# ─────────────────────────────────────────────
-import os
-import torch
-import numpy as np
-
-# ── Project Roots ─────────────────────────────────────────────────────────────
-# This ensures that no matter where the script is executed from (root or scripts/),
-# the paths will always resolve correctly.
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-
-# ── Directories & Paths ───────────────────────────────────────────────────────
-MODELS_DIR = os.path.join(PROJECT_ROOT, "models")
-SCALER_PATH = os.path.join(MODELS_DIR, "cipher_scaler.pkl")
-CIPHER_MODEL_PATH = os.path.join(MODELS_DIR, "cipher_model.pth")
-RL_MODEL_PATH = os.path.join(MODELS_DIR, "ppo_cipher_agent.zip")
-
-# ─────────────────────────────────────────────
-# RUNTIME
-# ─────────────────────────────────────────────
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-SEED   = 42
+HDFS_HOST = os.environ.get("HDFS_HOST", "hdfs://localhost:9000")
