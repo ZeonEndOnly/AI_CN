@@ -68,7 +68,7 @@ def build_models(names, seed):
                 continue
             models[name] = XGBClassifier(
                 n_estimators=300, max_depth=8, learning_rate=0.1, tree_method="hist",
-                n_jobs=-1, random_state=seed,
+                device="cpu", n_jobs=-1, random_state=seed,
             )
         else:
             raise ValueError(f"Unknown model {name!r}")
@@ -125,7 +125,8 @@ def main():
         args.split, y, args.val_frac, args.test_frac,
         timestamps=df[ts_col].to_numpy() if ts_col else None, seed=args.seed,
     )
-    split_info = describe_split(split, y, CICIDS2018_CLASS_LABELS)
+    class_names = df.attrs.get("class_names", CICIDS2018_CLASS_LABELS)
+    split_info = describe_split(split, y, class_names)
     logger.info("Split %s sizes %s", split.strategy, split.sizes())
     if split_info["missing_from_train"]:
         logger.warning("Classes missing from train: %s", split_info["missing_from_train"])
@@ -145,7 +146,12 @@ def main():
             y_fit = np.vectorize(enc.get)(y[train_idx]) if name == "xgb" else y[train_idx]
 
             t0 = time.perf_counter()
-            model.fit(X[train_idx], y_fit)
+            try:
+                model.fit(X[train_idx], y_fit)
+            except Exception as exc:  # keep the other models' results
+                logger.error("%s failed: %s", key, exc)
+                results[key] = {"error": str(exc)}
+                continue
             fit_s = time.perf_counter() - t0
 
             t0 = time.perf_counter()
@@ -157,7 +163,7 @@ def main():
             for j, c in enumerate(model_classes):
                 full_proba[:, labels.index(c)] = proba[:, j]
 
-            m = compute_metrics(y[split.test], y_pred, full_proba, CICIDS2018_CLASS_LABELS, labels=labels)
+            m = compute_metrics(y[split.test], y_pred, full_proba, class_names, labels=labels)
             m["fit_seconds"] = fit_s
             m["flows_per_second"] = len(split.test) / pred_s if pred_s > 0 else None
             m["n_train"] = int(len(train_idx))
@@ -178,8 +184,13 @@ def main():
         json.dump(payload, f, indent=2)
     with open(stem + ".md", "w") as f:
         f.write(f"# Baselines: {args.split} split\n\n{SUMMARY_HEADER}\n")
-        f.write("\n".join(summary_row(k, v) for k, v in results.items()))
-        f.write("\n\n## Per-class recall\n\n" + per_class_table(results) + "\n")
+        ok = {k: v for k, v in results.items() if "error" not in v}
+        f.write("\n".join(summary_row(k, v) for k, v in ok.items()))
+        failed = {k: v["error"] for k, v in results.items() if "error" in v}
+        if failed:
+            f.write("\n\nFailed: " + "; ".join(f"{k}: {e}" for k, e in failed.items()))
+        if ok:
+            f.write("\n\n## Per-class recall\n\n" + per_class_table(ok) + "\n")
     logger.info("Wrote %s.json and %s.md", stem, stem)
 
 

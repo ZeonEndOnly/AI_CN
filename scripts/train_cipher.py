@@ -15,7 +15,7 @@ Usage
 
   # Leakage-aware evaluation (defaults): per-class blocked split, no shortcut features
   python scripts/train_cipher.py --phase both --data_path data/NF-CSE-CIC-IDS2018-v2.parquet \
-                                 --split blocked --feature_set no_shortcuts
+                                 --split temporal_per_class --feature_set no_shortcuts
 
   Compare against classical models on the identical split with
   scripts/benchmark_baselines.py --split blocked --feature_sets no_shortcuts.
@@ -70,6 +70,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger("train_cipher")
 
+# id → class name for reports. Starts as the 15 CIC-IDS2018 v2 classes and is
+# replaced by the classes found in the data (NetFlow v3 uses broader ones).
+CLASS_NAMES = dict(CICIDS2018_CLASS_LABELS)
+
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -111,7 +115,9 @@ def load_and_preprocess(
         split_strategy, y_raw, val_frac, test_frac,
         timestamps=df[ts_col].to_numpy() if ts_col else None, seed=seed,
     )
-    split_info = describe_split(split, y_raw, CICIDS2018_CLASS_LABELS)
+    class_names = df.attrs.get("class_names", CICIDS2018_CLASS_LABELS)
+    n_classes = max(class_names) + 1
+    split_info = describe_split(split, y_raw, class_names)
     X_raw = to_matrix(df, feature_cols)
     del df
     gc.collect()
@@ -134,6 +140,8 @@ def load_and_preprocess(
     info = {
         "feature_set": feature_set,
         "features": feature_cols,
+        "class_names": {str(k): v for k, v in class_names.items()},
+        "timestamp_column": ts_col,
         "split": split_info,
         "sample_frac": sample_frac,
         "seed": seed,
@@ -144,9 +152,9 @@ def load_and_preprocess(
     logger.info("Scaler saved → %s | metadata → %s", SCALER_PATH, META_PATH)
 
     # ── Class weights: sklearn 'balanced', capped at 50x the smallest ─────
-    label_counts = np.bincount(y_train, minlength=NUM_CLASSES).astype(float)
+    label_counts = np.bincount(y_train, minlength=n_classes).astype(float)
     present_classes = np.where(label_counts > 1)[0]
-    cw_array = np.ones(NUM_CLASSES, dtype=np.float32)
+    cw_array = np.ones(n_classes, dtype=np.float32)
     if len(present_classes) > 1:
         cw_array[present_classes] = compute_class_weight(
             class_weight="balanced",
@@ -427,6 +435,7 @@ def evaluate(
       Accuracy  >= 97%   (vs. RF baseline: 98.2%, CNN-BiLSTM: 97.4%)
       AUC-ROC   >= 0.98
     """
+    class_names = CLASS_NAMES
     model.eval()
     all_preds, all_targets, all_probs = [], [], []
 
@@ -451,7 +460,7 @@ def evaluate(
     # AUC-ROC (macro OvR for multi-class)
     classes_present = sorted(np.unique(y_true).tolist())
     try:
-        y_true_bin = label_binarize(y_true, classes=list(range(NUM_CLASSES)))
+        y_true_bin = label_binarize(y_true, classes=list(range(len(class_names))))
         auc_roc = roc_auc_score(y_true_bin, y_probs, multi_class="ovr", average="macro")
     except Exception:
         auc_roc = float("nan")
@@ -475,10 +484,10 @@ def evaluate(
         logger.info("  %s: %.4f vs %.4f %s", k, val, tgt, status)
 
     logger.info("\nPer-class report:")
-    target_names = [CICIDS2018_CLASS_LABELS.get(i, f"Class_{i}") for i in range(NUM_CLASSES)]
+    target_names = [class_names.get(i, f"Class_{i}") for i in range(len(class_names))]
     report = classification_report(
         y_true, y_pred,
-        labels=list(range(NUM_CLASSES)),
+        labels=list(range(len(class_names))),
         target_names=target_names,
         zero_division=0,
     )
@@ -486,7 +495,7 @@ def evaluate(
 
     # Same metric code as scripts/benchmark_baselines.py
     metrics = compute_metrics(
-        y_true, y_pred, y_probs, CICIDS2018_CLASS_LABELS, labels=list(range(NUM_CLASSES))
+        y_true, y_pred, y_probs, class_names, labels=list(range(len(class_names)))
     )
     logger.info(
         "Attack detection rate %.4f | false alarms per 10k benign %.1f | balanced acc %.4f",
@@ -621,7 +630,14 @@ def main():
     val_loader  = make_loader(X_val,  y_val,  args.batch_size, shuffle=False)
     test_loader = make_loader(X_test, y_test, args.batch_size, shuffle=False)
 
-    model = build_cipher_model(device=device, num_features=len(data_info["features"]))
+    eval_class_names = {int(k): v for k, v in data_info["class_names"].items()}
+    CLASS_NAMES.clear()
+    CLASS_NAMES.update(eval_class_names)
+    model = build_cipher_model(
+        device=device,
+        num_features=len(data_info["features"]),
+        num_classes=len(eval_class_names),
+    )
 
     # ── Phase A: Pre-training ─────────────────────────────────────────────
     if args.phase in ("pretrain", "both"):

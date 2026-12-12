@@ -19,7 +19,7 @@ honestly what works today.
 | --- | --- |
 | Flow Transformer (SST): masked-feature pretraining + classifier | Working |
 | Leakage-aware splits, shortcut-feature ablation, shared metrics | Working (v0.2) |
-| Classical baselines on the identical split (RF, HistGBDT, XGBoost) | Working (v0.2) |
+| Classical baselines on the identical split (RF, HistGBDT, XGBoost) | Working, results on NetFlow v3 |
 | SHAP explanations per alert | Working |
 | RAG analyst (Ollama + ChromaDB + MITRE ATT&CK) | Prototype, 5-technique knowledge base |
 | GraphSAGE host-graph pathway + cross-attention fusion | Code exists, **not yet trained on real graphs** (training feeds an empty graph) |
@@ -48,17 +48,18 @@ python scripts/benchmark_baselines.py --synthetic   # pipeline check on generate
 
 ### Dataset
 
-Download **NF-CSE-CIC-IDS2018-v2** (or the v3 release, which adds flow
-timestamps) from the [UQ NetFlow datasets page](https://staff.itee.uq.edu.au/marius/NIDS_datasets/)
-and place the parquet file at `data/NF-CSE-CIC-IDS2018-v2.parquet`. Data and
+Download **NF-CSE-CIC-IDS2018-v3** (recommended: it has flow timestamps;
+v2 also works but its rows are shuffled) from the [UQ NetFlow datasets page](https://staff.itee.uq.edu.au/marius/NIDS_datasets/)
+and place the file under `data/` and pass it with `--data_path`. Data and
 model checkpoints are not stored in Git.
 
 ### Train and evaluate
 
 ```bash
 # Baselines and CIPHER on the same leakage-aware split
-python scripts/benchmark_baselines.py --split blocked --feature_sets full no_shortcuts
-python scripts/train_cipher.py --phase both --split blocked --feature_set no_shortcuts
+python scripts/benchmark_baselines.py --data_path data/NF-CSE-CIC-IDS2018-v3.parquet --split temporal_per_class
+python scripts/train_cipher.py --phase both --data_path data/NF-CSE-CIC-IDS2018-v3.parquet \
+    --split temporal_per_class --feature_set no_shortcuts --batch_size 512
 
 # Reproduce the old random-split setting, for comparison only
 python scripts/train_cipher.py --phase both --split random --feature_set full
@@ -68,11 +69,14 @@ Results land in `docs/results/` as JSON and Markdown tables.
 
 ## How evaluation works
 
-* **Splits** (`src/evaluation/splits.py`). `blocked` cuts each class into
-  contiguous blocks in capture order (train, then validation, then test), so
-  flows from one attack session do not straddle the split. `temporal` sorts by
-  flow start time and needs the v3 dataset. `random` is kept only to reproduce
-  old numbers: shuffled splits are known to inflate NIDS scores.
+* **Splits** (`src/evaluation/splits.py`). `temporal_per_class` (recommended,
+  needs the v3 dataset's flow timestamps) trains on each class's earliest flows
+  and tests on its latest, so flows from one attack session do not straddle the
+  split and every class stays in training. `temporal` is a single global time
+  cut, which leaves some attack types unseen in training (a zero-day setting).
+  `blocked` cuts each class in file order, but the v2 parquet turned out to be
+  fully shuffled (attack runs average about one row), so on v2 it behaves like
+  `random`, which is kept only to reproduce old numbers.
 * **Feature sets** (`src/data.py`). `no_shortcuts` drops ports, the DNS
   transaction id and TTLs, which can identify testbed machines rather than
   attack behaviour. Results are reported for both sets.
@@ -81,21 +85,40 @@ Results land in `docs/results/` as JSON and Markdown tables.
   reported but not used as a headline, because about 88% of test flows are
   Benign.
 
-## Earlier results and why they are being re-run
+## Results (NetFlow v3, time-ordered test set)
+
+Per-class time split, no_shortcuts features, same split for every model.
+Full tables, per-class recall and the zero-day test are in
+[`docs/results/v3_temporal_results.md`](docs/results/v3_temporal_results.md).
+
+| Model | Macro-F1 | Detection | False alarms / 10k benign |
+| --- | --- | --- | --- |
+| Random Forest | 0.631 | 95.7% | 1726.8 |
+| HistGradientBoosting | 0.618 | 97.8% | 3715.6 |
+| XGBoost | 0.648 | 91.5% | 194.2 |
+| **CIPHER** | 0.644 | 94.3% | **107.0** |
+
+* CIPHER ties XGBoost on macro-F1 and raises about half as many false alarms.
+* Testing on later traffic costs every model 0.13 to 0.15 macro-F1 compared
+  with the shuffled v2 file.
+* On a global time cut, where Bot and Infiltration never appear in training,
+  Random Forest and XGBoost detect 4% of attacks. Unseen attack types are the
+  open problem this project targets next.
+* SlowHTTPTest and SQL Injection are missed by every model without the
+  shortcut features.
+
+## Earlier results (retired)
 
 The first CIPHER evaluation (`docs/paper_benchmark_results.json`) reported 98.5%
 accuracy and 0.766 macro-F1. Those numbers are retired because:
 
-1. The split was a stratified random shuffle.
+1. The split was a stratified random shuffle of a file that is itself shuffled.
 2. The "unseen" test set was a fresh 1% sample of the whole dataset, so part of
    it overlapped CIPHER's training data, while the baselines were trained on
    only 51k rows (`legacy/gen3_cipher_v1/evaluate_paper_benchmarks.py`).
 3. Even so, Random Forest matched CIPHER (0.772 vs 0.766 macro-F1).
 4. Cross-dataset tests on CIC-IDS2017 reached 0.44 DDoS recall
    (`docs/cross_dataset_benchmark_results.json`).
-
-New numbers from `scripts/benchmark_baselines.py` and `scripts/train_cipher.py`
-will replace this section.
 
 ## Repository layout
 
@@ -109,7 +132,7 @@ legacy/              earlier generations (GAT-LSTM + SDN lab, Hadoop/Spark pipel
 
 ## Roadmap
 
-1. Honest baselines and CIPHER numbers on blocked and temporal splits (in progress).
+1. Anomaly scoring for unseen attack types on the global time cut, and better recall on the small web-attack classes.
 2. Wire the GraphSAGE pathway to real per-window host graphs and report an ablation, or remove it.
 3. Docker Compose lab (attacker, victim, flow sensor) with one shared feature extractor for training and live inference.
 4. Full MITRE ATT&CK knowledge base, structured LLM output and prompt-injection tests.

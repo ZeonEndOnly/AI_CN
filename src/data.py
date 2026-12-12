@@ -91,7 +91,8 @@ def encode_labels(
     raise a ValueError listing them. Pass `label_map_raw={}` to build ids from
     the data instead (Benign first, then the rest alphabetically).
     """
-    norm = attack.astype(str).str.strip().str.lower()
+    # v3 writes "DDOS_attack-HOIC" where v2 writes "DDOS attack-HOIC"
+    norm = attack.astype(str).str.replace("_", " ", regex=False).str.strip().str.lower()
     if label_map_raw is None:
         label_map_raw = CICIDS2018_LABEL_MAP_RAW
     if not label_map_raw:
@@ -107,6 +108,27 @@ def encode_labels(
             "or call encode_labels(..., label_map_raw={}) for data-driven ids."
         )
     return ids.to_numpy(dtype=np.int64)
+
+
+def encode_labels_auto(attack: pd.Series):
+    """
+    Use the 15-class CIC-IDS2018 v2 ids when every label is known to it,
+    otherwise data-driven ids (NetFlow v3 groups attacks into broader classes).
+
+    Returns (ids, class_names) where class_names maps id → label as written.
+    """
+    norm = attack.astype(str).str.replace("_", " ", regex=False).str.strip()
+    lower = norm.str.lower()
+    if set(lower.unique()) <= set(CICIDS2018_LABEL_MAP_RAW):
+        ids = encode_labels(norm)
+        names = {v[1]: v[0] for v in CICIDS2018_LABEL_MAP_RAW.values()}
+        return ids, names
+    ids = encode_labels(norm, label_map_raw={})
+    first_spelling = dict(zip(lower, norm))
+    names = {0: first_spelling.get("benign", "Benign")}
+    others = sorted(n for n in lower.unique() if n != "benign")
+    names.update({i + 1: first_spelling[n] for i, n in enumerate(others)})
+    return ids, names
 
 
 def load_netflow(
@@ -129,8 +151,10 @@ def load_netflow(
     df = df.reset_index(drop=True)
 
     if "Attack" in df.columns:
-        df["label_id"] = encode_labels(df["Attack"])
-    elif "label_id" not in df.columns:
+        df["label_id"], df.attrs["class_names"] = encode_labels_auto(df["Attack"])
+    elif "label_id" in df.columns:
+        df.attrs["class_names"] = {int(i): str(i) for i in sorted(df["label_id"].unique())}
+    else:
         raise ValueError("No `Attack` or `label_id` column found in the dataset.")
 
     logger.info("Loaded %d flows, %d columns from %s", len(df), df.shape[1], path)

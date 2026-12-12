@@ -50,3 +50,23 @@ def test_temporal_without_timestamps_explains_itself():
 def test_unknown_strategy():
     with pytest.raises(ValueError):
         make_split("shuffle-everything", np.zeros(10, dtype=int))
+
+
+def test_temporal_per_class_keeps_classes_and_time_order():
+    rng = np.random.default_rng(3)
+    y = rng.permutation(np.array([0] * 800 + [1] * 150 + [2] * 50))
+    ts = rng.permutation(len(y)).astype(float)
+    split = make_split("temporal_per_class", y, 0.15, 0.15, timestamps=ts)
+    _check_partition(split, len(y))
+    info = describe_split(split, y)
+    assert info["missing_from_train"] == [] and info["missing_from_test"] == []
+    for cls in np.unique(y):
+        tr = split.train[y[split.train] == cls]
+        te = split.test[y[split.test] == cls]
+        assert ts[tr].max() < ts[te].min()
+
+
+def test_blocked_warns_on_shuffled_labels():
+    y = np.tile([0, 1], 500)
+    with pytest.warns(UserWarning, match="shuffled"):
+        make_split("blocked", y)
