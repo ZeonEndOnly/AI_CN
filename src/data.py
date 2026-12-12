@@ -91,7 +91,8 @@ def encode_labels(
     raise a ValueError listing them. Pass `label_map_raw={}` to build ids from
     the data instead (Benign first, then the rest alphabetically).
     """
-    norm = attack.astype(str).str.strip().str.lower()
+    # v3 writes "DDOS_attack-HOIC" where v2 writes "DDOS attack-HOIC"
+    norm = attack.astype(str).str.replace("_", " ", regex=False).str.strip().str.lower()
     if label_map_raw is None:
         label_map_raw = CICIDS2018_LABEL_MAP_RAW
     if not label_map_raw:
@@ -116,7 +117,7 @@ def encode_labels_auto(attack: pd.Series):
 
     Returns (ids, class_names) where class_names maps id → label as written.
     """
-    norm = attack.astype(str).str.strip()
+    norm = attack.astype(str).str.replace("_", " ", regex=False).str.strip()
     lower = norm.str.lower()
     if set(lower.unique()) <= set(CICIDS2018_LABEL_MAP_RAW):
         ids = encode_labels(norm)

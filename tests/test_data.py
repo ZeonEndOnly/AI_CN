@@ -62,3 +62,10 @@ def test_v3_style_labels_become_data_driven():
     assert ids.tolist() == [0, 2, 1, 0]
     ids, names = encode_labels_auto(pd.Series(["Benign", "Bot"]))
     assert len(names) == 15 and ids.tolist() == [0, 14]
+
+
+def test_v3_underscore_names_map_to_v2_classes():
+    from src.data import encode_labels_auto
+
+    ids, names = encode_labels_auto(pd.Series(["Benign", "DDOS_attack-HOIC", "Brute_Force_-Web", "SQL_Injection"]))
+    assert ids.tolist() == [0, 6, 8, 10] and len(names) == 15
