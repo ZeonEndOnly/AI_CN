@@ -36,7 +36,10 @@ def test_load_keeps_row_order_and_finds_case_variant(tmp_path):
     df["Attack"] = ["Benign"] * 150 + ["Bot"] * 50
     path = tmp_path / "NF-CSE-CIC-IDS2018-V2.parquet"
     df.to_parquet(path)
-    assert resolve_data_path(str(tmp_path / "NF-CSE-CIC-IDS2018-v2.parquet")) == str(path)
+    import os
+
+    # On case-insensitive filesystems (Windows, macOS) the given path already exists
+    assert os.path.samefile(resolve_data_path(str(tmp_path / "NF-CSE-CIC-IDS2018-v2.parquet")), path)
     out = load_netflow(str(path), sample_frac=0.5)
     assert len(out) == 100
     assert np.all(np.diff(out["IN_BYTES"].to_numpy()) > 0), "sampling must preserve file order"

@@ -522,6 +522,8 @@ def parse_args():
     p.add_argument("--finetune_ckpt", type=str, default=None,
                    help="Fine-tuned checkpoint for evaluation only")
     p.add_argument("--batch_size",    type=int, default=2048)
+    p.add_argument("--pretrain_batch_size", type=int, default=None,
+                   help="Pre-training batch size (default 8x --batch_size; lower it if the GPU runs out of memory)")
     p.add_argument("--pretrain_epochs", type=int, default=5)
     p.add_argument("--finetune_epochs", type=int, default=5)
     p.add_argument("--pretrain_lr",   type=float, default=2e-4)
@@ -628,7 +630,7 @@ def main():
             model.load_state_dict(torch.load(args.pretrain_ckpt, map_location=device))
         else:
             train_loader_pt = make_loader(
-                X_train, y_train, args.batch_size * 8, # 4096 fits easily for just the transformer
+                X_train, y_train, args.pretrain_batch_size or args.batch_size * 8,
                 use_weighted_sampler=True, class_weights=class_weights
             )
             model = run_pretrain(model, train_loader_pt, val_loader, cfg, device)
