@@ -57,8 +57,9 @@ model checkpoints are not stored in Git.
 
 ```bash
 # Baselines and CIPHER on the same leakage-aware split
-python scripts/benchmark_baselines.py --split blocked --feature_sets full no_shortcuts
-python scripts/train_cipher.py --phase both --split blocked --feature_set no_shortcuts
+python scripts/benchmark_baselines.py --data_path data/NF-CSE-CIC-IDS2018-v3.parquet --split temporal_per_class
+python scripts/train_cipher.py --phase both --data_path data/NF-CSE-CIC-IDS2018-v3.parquet \
+    --split temporal_per_class --feature_set no_shortcuts --batch_size 512
 
 # Reproduce the old random-split setting, for comparison only
 python scripts/train_cipher.py --phase both --split random --feature_set full
@@ -68,11 +69,14 @@ Results land in `docs/results/` as JSON and Markdown tables.
 
 ## How evaluation works
 
-* **Splits** (`src/evaluation/splits.py`). `blocked` cuts each class into
-  contiguous blocks in capture order (train, then validation, then test), so
-  flows from one attack session do not straddle the split. `temporal` sorts by
-  flow start time and needs the v3 dataset. `random` is kept only to reproduce
-  old numbers: shuffled splits are known to inflate NIDS scores.
+* **Splits** (`src/evaluation/splits.py`). `temporal_per_class` (recommended,
+  needs the v3 dataset's flow timestamps) trains on each class's earliest flows
+  and tests on its latest, so flows from one attack session do not straddle the
+  split and every class stays in training. `temporal` is a single global time
+  cut, which leaves some attack types unseen in training (a zero-day setting).
+  `blocked` cuts each class in file order, but the v2 parquet turned out to be
+  fully shuffled (attack runs average about one row), so on v2 it behaves like
+  `random`, which is kept only to reproduce old numbers.
 * **Feature sets** (`src/data.py`). `no_shortcuts` drops ports, the DNS
   transaction id and TTLs, which can identify testbed machines rather than
   attack behaviour. Results are reported for both sets.

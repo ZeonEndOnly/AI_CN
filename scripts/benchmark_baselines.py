@@ -125,7 +125,8 @@ def main():
         args.split, y, args.val_frac, args.test_frac,
         timestamps=df[ts_col].to_numpy() if ts_col else None, seed=args.seed,
     )
-    split_info = describe_split(split, y, CICIDS2018_CLASS_LABELS)
+    class_names = df.attrs.get("class_names", CICIDS2018_CLASS_LABELS)
+    split_info = describe_split(split, y, class_names)
     logger.info("Split %s sizes %s", split.strategy, split.sizes())
     if split_info["missing_from_train"]:
         logger.warning("Classes missing from train: %s", split_info["missing_from_train"])
@@ -157,7 +158,7 @@ def main():
             for j, c in enumerate(model_classes):
                 full_proba[:, labels.index(c)] = proba[:, j]
 
-            m = compute_metrics(y[split.test], y_pred, full_proba, CICIDS2018_CLASS_LABELS, labels=labels)
+            m = compute_metrics(y[split.test], y_pred, full_proba, class_names, labels=labels)
             m["fit_seconds"] = fit_s
             m["flows_per_second"] = len(split.test) / pred_s if pred_s > 0 else None
             m["n_train"] = int(len(train_idx))

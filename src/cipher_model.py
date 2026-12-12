@@ -491,6 +491,7 @@ def build_cipher_model(
     recon_weight: float = 0.2,
     device: torch.device = DEVICE,
     num_features: Optional[int] = None,
+    num_classes: Optional[int] = None,
 ) -> CIPHERModel:
     """Build a CIPHER model with default config and move to device.
 
@@ -500,6 +501,8 @@ def build_cipher_model(
     sst_cfg = dict(SST_CONFIG)
     if num_features is not None:
         sst_cfg["num_features"] = num_features
+    if num_classes is not None:
+        sst_cfg["num_classes"] = num_classes
     model = CIPHERModel(
         sst_cfg       = sst_cfg,
         graph_node_dim = 8,

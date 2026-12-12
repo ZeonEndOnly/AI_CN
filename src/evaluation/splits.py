@@ -11,11 +11,18 @@ Strategies
 random    Stratified shuffle. Kept only to reproduce the old numbers.
 temporal  Sort by flow start time; earliest flows train, latest test.
           Needs a timestamp column (NetFlow v3 has one, v2 does not).
+temporal_per_class
+          Sort by flow start time, then for each class take its earliest
+          flows for train, later ones for validation, latest for test. Every
+          class is in every split (CIC-IDS2018 runs each attack on only one or
+          two days, so a global temporal split leaves whole classes unseen in
+          training). Needs a timestamp column.
 blocked   For each class, cut its rows into contiguous blocks in file order:
           first part train, then validation, then test. Every class appears in
           every split, and neighbouring flows of one session stay together.
-          Assumes the file is roughly in capture order, as the CIC NetFlow
-          files are distributed; use `temporal` when timestamps exist.
+          Only meaningful if the file is in capture order. The NetFlow v2
+          CIC-IDS2018 parquet is shuffled (attack runs average ~1 row), so
+          there it behaves like `random`. Use a temporal strategy instead.
 """
 
 from __future__ import annotations
@@ -25,7 +32,7 @@ from typing import Dict, Optional
 
 import numpy as np
 
-STRATEGIES = ("random", "temporal", "blocked")
+STRATEGIES = ("random", "temporal", "temporal_per_class", "blocked")
 
 
 @dataclass
@@ -89,6 +96,23 @@ def blocked_split(y: np.ndarray, val_frac: float, test_frac: float) -> Split:
     return Split(cat(train), cat(val), cat(test), "blocked")
 
 
+def temporal_per_class_split(
+    y: np.ndarray, timestamps: np.ndarray, val_frac: float, test_frac: float
+) -> Split:
+    order = np.argsort(timestamps, kind="stable")
+    inner = blocked_split(y[order], val_frac, test_frac)
+    remap = lambda idx: np.sort(order[idx])  # noqa: E731
+    return Split(remap(inner.train), remap(inner.val), remap(inner.test), "temporal_per_class")
+
+
+def label_run_ratio(y: np.ndarray) -> float:
+    """Average rows per contiguous run of one label. Near 1 means shuffled."""
+    if len(y) == 0:
+        return 0.0
+    runs = 1 + int(np.count_nonzero(y[1:] != y[:-1]))
+    return len(y) / runs
+
+
 def make_split(
     strategy: str,
     y: np.ndarray,
@@ -106,7 +130,20 @@ def make_split(
                 "Use the NetFlow v3 dataset or --split blocked."
             )
         return temporal_split(np.asarray(timestamps), val_frac, test_frac)
+    if strategy == "temporal_per_class":
+        if timestamps is None:
+            raise ValueError("temporal_per_class split needs a flow timestamp column (NetFlow v3).")
+        return temporal_per_class_split(y, np.asarray(timestamps), val_frac, test_frac)
     if strategy == "blocked":
+        attack_rows = y[y != 0]
+        if len(attack_rows) > 100 and label_run_ratio(y) < 2.0:
+            import warnings
+
+            warnings.warn(
+                "Labels change almost every row: the file looks shuffled, so a blocked "
+                "split is no better than random. Use a temporal split on data with timestamps.",
+                stacklevel=2,
+            )
         return blocked_split(y, val_frac, test_frac)
     raise ValueError(f"Unknown split strategy {strategy!r}; choose from {STRATEGIES}")
 

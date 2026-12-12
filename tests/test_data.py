@@ -52,3 +52,13 @@ def test_to_matrix_cleans_values():
     assert X.dtype == np.float32 and np.isfinite(X).all()
     with pytest.raises(KeyError):
         to_matrix(df, ["missing"])
+
+
+def test_v3_style_labels_become_data_driven():
+    from src.data import encode_labels_auto
+
+    ids, names = encode_labels_auto(pd.Series(["Benign", "BruteForce", "Bot", "Benign"]))
+    assert names == {0: "Benign", 1: "Bot", 2: "BruteForce"}
+    assert ids.tolist() == [0, 2, 1, 0]
+    ids, names = encode_labels_auto(pd.Series(["Benign", "Bot"]))
+    assert len(names) == 15 and ids.tolist() == [0, 14]
