@@ -20,25 +20,39 @@ import logging
 from stable_baselines3 import PPO
 
 # Import custom modules
-from src.config import DEVICE, MODELS_DIR, CICIDS2018_FEATURES, CICIDS2018_LABEL_MAP
+import argparse
+import json
+
+from src.config import DEVICE, MODELS_DIR, META_PATH, DEFAULT_DATA_PATH, CICIDS2018_FEATURES, CICIDS2018_LABEL_MAP
 from src.cipher_model import build_cipher_model
+from src.data import load_netflow
 from src.explainer import CIPHERExplainer
 from src.rag_analyst import RAGAnalyst, CIPHERAlert
-from src.graph_builder import load_nf_parquet
 
 logging.basicConfig(level=logging.ERROR) # Suppress warnings for clean demo output
 import warnings
 warnings.filterwarnings("ignore")
 
+def load_feature_list():
+    """Features the checkpoint was trained on (written by train_cipher.py)."""
+    if os.path.exists(META_PATH):
+        with open(META_PATH) as f:
+            return json.load(f)["features"]
+    return list(CICIDS2018_FEATURES)
+
+
+FEATURES = load_feature_list()
+
+
 def load_all_models():
     print("[SYSTEM] Loading CIPHER Neural Network...")
-    cipher = build_cipher_model(device=DEVICE)
+    cipher = build_cipher_model(device=DEVICE, num_features=len(FEATURES))
     # Note: Loads weights if they exist, otherwise uses initialized weights for demo
     
     print("[SYSTEM] Loading SHAP Explainer...")
     # Generate a tiny dummy background for SHAP initialization
-    dummy_bg = torch.zeros((100, len(CICIDS2018_FEATURES)), device=DEVICE)
-    explainer = CIPHERExplainer(cipher, dummy_bg, DEVICE)
+    dummy_bg = torch.zeros((100, len(FEATURES)), device=DEVICE)
+    explainer = CIPHERExplainer(cipher, dummy_bg, DEVICE, feature_names=FEATURES)
     
     print("[SYSTEM] Loading DeepSeek RAG Analyst...")
     analyst = RAGAnalyst(ollama_model="deepseek-r1:8b")
@@ -64,7 +78,7 @@ def load_all_models():
             
     return cipher, explainer, analyst, rl_agent, scaler
 
-def run_pipeline():
+def run_pipeline(data_path: str = DEFAULT_DATA_PATH):
     print("\n" + "="*70)
     print("[INIT] INITIALIZING CIPHER MULTI-AGENT PIPELINE")
     print("="*70)
@@ -73,8 +87,7 @@ def run_pipeline():
     
     # ── 1. Load a real sample from the dataset ────────────────────────────────
     print("\n[1] NETWORK SENSOR: Intercepting live network flow...")
-    from src.config import PROJECT_ROOT
-    df = load_nf_parquet(os.path.join(PROJECT_ROOT, "data/NF-CSE-CIC-IDS2018-v2.parquet"), sample_frac=0.0001)
+    df = load_netflow(data_path, sample_frac=0.0001)
     
     # Find an attack flow if possible, otherwise use the first one
     attack_flows = df[df["label_id"] != 0]
@@ -87,7 +100,7 @@ def run_pipeline():
     print(f"    -> Flow Intercepted. True Label (for validation): {true_label}")
     
     # Preprocess
-    raw_features = flow[[c for c in CICIDS2018_FEATURES if c in flow.columns]].fillna(0.0).values
+    raw_features = flow[FEATURES].fillna(0.0).values
     if scaler:
         scaled_features = scaler.transform(raw_features)
     else:
@@ -138,13 +151,15 @@ def run_pipeline():
     print("\n[5] PPO RL AGENT: Deciding mitigation action...")
     if rl_agent:
         # Construct RL observation: [anomaly_score, class_id, confidence, bytes_in, bytes_out, repeated]
+        with torch.no_grad():
+            anomaly = float(cipher.sst.anomaly_score(x_tensor)[0])
         obs = np.array([
-            5.0, # Dummy anomaly score
+            anomaly,  # reconstruction error from the self-supervised head
             float(pred_class_id),
             confidence,
-            raw_features[0][CICIDS2018_FEATURES.index("IN_BYTES")] if "IN_BYTES" in CICIDS2018_FEATURES else 0,
-            raw_features[0][CICIDS2018_FEATURES.index("OUT_BYTES")] if "OUT_BYTES" in CICIDS2018_FEATURES else 0,
-            1.0 # Assume repeated offender for demo
+            raw_features[0][FEATURES.index("IN_BYTES")] if "IN_BYTES" in FEATURES else 0,
+            raw_features[0][FEATURES.index("OUT_BYTES")] if "OUT_BYTES" in FEATURES else 0,
+            0.0,  # repeat-offender history is not tracked in a single-flow demo
         ], dtype=np.float32)
         
         action, _ = rl_agent.predict(obs, deterministic=True)
@@ -159,4 +174,6 @@ def run_pipeline():
     print("="*70 + "\n")
 
 if __name__ == "__main__":
-    run_pipeline()
+    ap = argparse.ArgumentParser(description="Run the CIPHER detect → explain → report → respond demo")
+    ap.add_argument("--data_path", default=DEFAULT_DATA_PATH)
+    run_pipeline(ap.parse_args().data_path)

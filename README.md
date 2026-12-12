@@ -1,76 +1,121 @@
-# CIPHER: Cyber Intelligence & Proactive Heuristic Response
+# CIPHER: Cyber Intelligence and Proactive Heuristic Response
 
-![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)
-![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-ee4c2c.svg)
-![Ollama](https://img.shields.io/badge/Ollama-DeepSeek--R1-black.svg)
-![Stable-Baselines3](https://img.shields.io/badge/RL-Stable--Baselines3-brightgreen.svg)
+![CI](https://github.com/ZeonEndOnly/AI_CN/actions/workflows/ci.yml/badge.svg)
+![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.4+-ee4c2c.svg)
 
-**CIPHER** is a cutting-edge, autonomous cybersecurity platform that leverages a multi-agent AI architecture to detect, explain, report, and mitigate network intrusions in real-time. Moving beyond traditional signature-based Intrusion Detection Systems (IDS), CIPHER uses a hybrid Graph Neural Network (GNN) and Transformer backbone to identify complex network anomalies.
+CIPHER is a network intrusion detection project. It classifies NetFlow records
+with a self-supervised tabular Transformer, explains each alert with SHAP,
+drafts an incident report with a local LLM grounded in MITRE ATT&CK, and
+proposes a response.
 
----
+The project is being rebuilt around one principle: **every number in this
+README must survive a leakage-aware evaluation.** The status table below says
+honestly what works today.
 
-## 🧠 System Architecture
+## Status
 
-The pipeline consists of four integrated AI agents:
+| Component | State |
+| --- | --- |
+| Flow Transformer (SST): masked-feature pretraining + classifier | Working |
+| Leakage-aware splits, shortcut-feature ablation, shared metrics | Working (v0.2) |
+| Classical baselines on the identical split (RF, HistGBDT, XGBoost) | Working (v0.2) |
+| SHAP explanations per alert | Working |
+| RAG analyst (Ollama + ChromaDB + MITRE ATT&CK) | Prototype, 5-technique knowledge base |
+| GraphSAGE host-graph pathway + cross-attention fusion | Code exists, **not yet trained on real graphs** (training feeds an empty graph) |
+| PPO response agent | Prototype on synthetic alerts; to be replaced by a policy engine with human approval |
+| Live capture lab, dashboard | Planned |
 
-1. **Detection (CIPHER GNN + Transformer):** A hybrid Neural Network trained on the CIC-IDS-2018 dataset (17.1M flows) that parses raw NetFlow data and interaction graphs to detect 14 distinct attack classes (e.g., DDoS, Brute Force, Infiltration, Botnets).
-2. **Explainability (SHAP):** An XAI layer utilizing Integrated Gradients (`shap.GradientExplainer`) to unpack the neural network's black box and identify the exact network features (e.g., `IN_BYTES`, `TCP_FLAGS`) that triggered the anomaly.
-3. **RAG LLM Analyst (Ollama + ChromaDB):** A Retrieval-Augmented Generation agent that maps the SHAP outputs to the **MITRE ATT&CK** enterprise framework using a local vector database, prompting `DeepSeek-r1:8b` to write professional Incident Response Reports.
-4. **Autonomous Mitigation (PPO RL Agent):** A Proximal Policy Optimization reinforcement learning agent trained via `Stable-Baselines3` in a custom OpenAI Gym environment. It analyzes the alert state and learns to aggressively block attacks while heavily penalizing the disruption of benign traffic (False Positives).
+## Architecture
 
-### Pipeline Flow
 ```mermaid
 graph LR
-    A[Raw NetFlow] --> B[CIPHER Neural Network]
-    B -->|Anomaly Detected| C[SHAP Explainer]
-    C -->|Feature Drivers| D[ChromaDB / MITRE]
-    D --> E[DeepSeek-R1 Analyst]
-    E -->|Incident Report| F[PPO RL Agent]
-    F -->|Action| G((Block / Isolate / Monitor))
+    A[NetFlow records] --> B[Flow Transformer]
+    B -->|alert| C[SHAP explainer]
+    C -->|top features| D[RAG analyst<br/>MITRE ATT&CK]
+    D -->|report| E[Response proposal]
+    E -->|approved| F((Block / rate-limit / monitor))
 ```
 
----
+## Quickstart
 
-## 💾 Dataset
-This project uses the **NF-CSE-CIC-IDS2018-v2** dataset (converted to Parquet for high-throughput). It contains over 17.1 million network flows mapped across 43 features.
-
-To handle massive class imbalances (e.g., millions of Benign flows vs. hundreds of SQL Injections), the training pipeline implements a PyTorch `WeightedRandomSampler` to mathematically supersample minority classes in every batch.
-
----
-
-## 🚀 Getting Started
-
-### 1. Requirements
-Ensure you have Python 3.9+ and CUDA 12.1+ installed.
 ```bash
-pip install -r requirements.txt
+# Python 3.11+; install CPU or CUDA PyTorch first if you want a specific build
+pip install -e ".[dev,baselines]"        # add ,xai,llm,rl for SHAP, the analyst and the RL prototype
+pytest                                    # unit tests, no dataset needed
+python scripts/benchmark_baselines.py --synthetic   # pipeline check on generated data
 ```
-*Note: You must have [Ollama](https://ollama.com/) installed and running locally with the `deepseek-r1:8b` model pulled for the RAG Analyst to function.*
 
-### 2. Training the CIPHER Network
-To train the anomaly detection backbone on the full 17.1M row dataset (Note: requires ~8GB+ VRAM and takes several hours):
+### Dataset
+
+Download **NF-CSE-CIC-IDS2018-v2** (or the v3 release, which adds flow
+timestamps) from the [UQ NetFlow datasets page](https://staff.itee.uq.edu.au/marius/NIDS_datasets/)
+and place the parquet file at `data/NF-CSE-CIC-IDS2018-v2.parquet`. Data and
+model checkpoints are not stored in Git.
+
+### Train and evaluate
+
 ```bash
-python scripts/train_cipher.py --phase both --data_path data/NF-CSE-CIC-IDS2018-v2.parquet
+# Baselines and CIPHER on the same leakage-aware split
+python scripts/benchmark_baselines.py --split blocked --feature_sets full no_shortcuts
+python scripts/train_cipher.py --phase both --split blocked --feature_set no_shortcuts
+
+# Reproduce the old random-split setting, for comparison only
+python scripts/train_cipher.py --phase both --split random --feature_set full
 ```
 
-### 3. Training the RL Agent
-To train the Proximal Policy Optimization (PPO) agent to take mitigation actions:
-```bash
-python scripts/train_rl.py
+Results land in `docs/results/` as JSON and Markdown tables.
+
+## How evaluation works
+
+* **Splits** (`src/evaluation/splits.py`). `blocked` cuts each class into
+  contiguous blocks in capture order (train, then validation, then test), so
+  flows from one attack session do not straddle the split. `temporal` sorts by
+  flow start time and needs the v3 dataset. `random` is kept only to reproduce
+  old numbers: shuffled splits are known to inflate NIDS scores.
+* **Feature sets** (`src/data.py`). `no_shortcuts` drops ports, the DNS
+  transaction id and TTLs, which can identify testbed machines rather than
+  attack behaviour. Results are reported for both sets.
+* **Metrics** (`src/evaluation/metrics.py`). Macro-F1, per-class recall,
+  attack detection rate and false alarms per 10,000 benign flows. Accuracy is
+  reported but not used as a headline, because about 88% of test flows are
+  Benign.
+
+## Earlier results and why they are being re-run
+
+The first CIPHER evaluation (`docs/paper_benchmark_results.json`) reported 98.5%
+accuracy and 0.766 macro-F1. Those numbers are retired because:
+
+1. The split was a stratified random shuffle.
+2. The "unseen" test set was a fresh 1% sample of the whole dataset, so part of
+   it overlapped CIPHER's training data, while the baselines were trained on
+   only 51k rows (`legacy/gen3_cipher_v1/evaluate_paper_benchmarks.py`).
+3. Even so, Random Forest matched CIPHER (0.772 vs 0.766 macro-F1).
+4. Cross-dataset tests on CIC-IDS2017 reached 0.44 DDoS recall
+   (`docs/cross_dataset_benchmark_results.json`).
+
+New numbers from `scripts/benchmark_baselines.py` and `scripts/train_cipher.py`
+will replace this section.
+
+## Repository layout
+
+```
+src/                 models, data loading, evaluation, explainer, analyst, RL prototype
+scripts/             training, baselines, demo and older evaluation scripts
+tests/               unit tests (run in CI)
+docs/                design notes, earlier result files
+legacy/              earlier generations (GAT-LSTM + SDN lab, Hadoop/Spark pipeline)
 ```
 
-### 4. Running the End-to-End Pipeline
-To run the full multi-agent simulation (intercepts a flow, detects anomaly, writes report, takes action):
-```bash
-python scripts/demo_pipeline.py
-```
+## Roadmap
 
----
+1. Honest baselines and CIPHER numbers on blocked and temporal splits (in progress).
+2. Wire the GraphSAGE pathway to real per-window host graphs and report an ablation, or remove it.
+3. Docker Compose lab (attacker, victim, flow sensor) with one shared feature extractor for training and live inference.
+4. Full MITRE ATT&CK knowledge base, structured LLM output and prompt-injection tests.
+5. Policy engine with a human approval queue that applies real firewall rules in the lab.
+6. Dashboard and demo video.
 
-## 📈 Future Enhancements
-- Exporting the CIPHER PyTorch model to ONNX for ultra-fast C++ inference.
-- Connecting the RL Agent's action space to an Open vSwitch (OVS) SDN controller via Ansible playbooks.
-- Dockerizing the multi-agent system into microservices.
+## License
 
-## 📄 License
-MIT License
+MIT
