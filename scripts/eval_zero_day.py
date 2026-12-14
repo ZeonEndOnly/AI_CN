@@ -40,6 +40,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import numpy as np
 
+from src.runtime import warm_up_accelerators
 from src.config import CICIDS2018_CLASS_LABELS, MODELS_DIR, RESULTS_DIR, SEED, SST_CONFIG
 from src.data import FEATURE_SETS, find_timestamp_column, get_feature_columns, load_netflow, to_matrix
 from src.evaluation.anomaly import (
@@ -195,6 +196,8 @@ def main():
     p.add_argument("--out", default=None)
     p.add_argument("--seed", type=int, default=SEED)
     args = p.parse_args()
+    if not args.cpu:
+        warm_up_accelerators()
     if args.synthetic:
         args.epochs = min(args.epochs, 3)
     rng = np.random.default_rng(args.seed)

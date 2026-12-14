@@ -102,8 +102,11 @@ Full tables, per-class recall and the zero-day test are in
 * Testing on later traffic costs every model 0.13 to 0.15 macro-F1 compared
   with the shuffled v2 file.
 * On a global time cut, where Bot and Infiltration never appear in training,
-  Random Forest and XGBoost detect 4% of attacks. Unseen attack types are the
-  open problem this project targets next.
+  Random Forest and XGBoost detect 4% of attacks.
+* Anomaly scores do not fix that. At 100 false alarms per 10k benign flows the
+  best score catches 4.9% of the unseen attacks, and CIPHER's reconstruction
+  error is inverted (AUC 0.25): Bot flows are easier to reconstruct than
+  benign ones. See [`docs/results/zero_day_temporal.md`](docs/results/zero_day_temporal.md).
 * SlowHTTPTest and SQL Injection are missed by every model without the
   shortcut features.
 
@@ -132,7 +135,7 @@ legacy/              earlier generations (GAT-LSTM + SDN lab, Hadoop/Spark pipel
 
 ## Roadmap
 
-1. Anomaly scoring for unseen attack types on the global time cut, and better recall on the small web-attack classes.
+1. Unseen attack types: anomaly scoring was tested and failed (see results). Next ideas are per-host behaviour over time windows (the graph pathway) and better recall on the small web-attack classes.
 2. Wire the GraphSAGE pathway to real per-window host graphs and report an ablation, or remove it.
 3. Docker Compose lab (attacker, victim, flow sensor) with one shared feature extractor for training and live inference.
 4. Full MITRE ATT&CK knowledge base, structured LLM output and prompt-injection tests.
