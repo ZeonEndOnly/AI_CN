@@ -32,6 +32,7 @@ import numpy as np
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 
+from src.runtime import warm_up_accelerators
 from src.config import CICIDS2018_CLASS_LABELS, DEFAULT_DATA_PATH, RESULTS_DIR, SEED
 from src.data import (
     FEATURE_SETS,
@@ -114,6 +115,8 @@ def main():
     p.add_argument("--out", default=None, help="Output path stem (default docs/results/baselines_<split>)")
     p.add_argument("--seed", type=int, default=SEED)
     args = p.parse_args()
+    if not args.synthetic:
+        warm_up_accelerators(torch_cuda=False)
 
     if args.synthetic:
         df = synthetic_frame(seed=args.seed)

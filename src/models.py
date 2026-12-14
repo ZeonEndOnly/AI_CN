@@ -291,6 +291,30 @@ class SSTTransformer(nn.Module):
         return per_feature_mse.mean(dim=1)           # (B,)
 
 
+    @torch.no_grad()
+    def masked_reconstruction_error(self, x: torch.Tensor, n_groups: int = None) -> torch.Tensor:
+        """
+        Deterministic anomaly score: split the features into ``n_groups`` fixed
+        groups, mask one group at a time, and average the squared error of each
+        feature when it was the one hidden. Every feature is scored exactly once,
+        so the result does not depend on a random mask.
+
+        x : (B, F) normalised features. Returns (B,) scores.
+        """
+        self.eval()
+        B, n_feat = x.shape
+        if n_groups is None:
+            n_groups = max(1, int(round(1.0 / self.mask_ratio)))
+        groups = torch.arange(n_feat, device=x.device) % n_groups
+        err = torch.zeros_like(x)
+        for g in range(n_groups):
+            mask = (groups == g).unsqueeze(0).expand(B, -1)
+            encoded = self._encode(x, mask_indices=mask)
+            recon = self.recon_head(encoded[:, 1:, :]).squeeze(-1)
+            err = torch.where(mask, (recon - x) ** 2, err)
+        return err.mean(dim=1)
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # 5 — Thin Anomaly Detector wrapper (convenience)
 # ══════════════════════════════════════════════════════════════════════════════

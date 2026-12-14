@@ -53,6 +53,7 @@ from sklearn.preprocessing import label_binarize
 from tqdm import tqdm
 
 # ── Project imports ────────────────────────────────────────────────────────
+from src.runtime import warm_up_accelerators
 from src.cipher_model import build_cipher_model, CIPHERModel
 from src.config import (
     SST_CONFIG, CICIDS2018_CLASS_LABELS, NUM_CLASSES, DEVICE, SEED,
@@ -554,6 +555,7 @@ def parse_args():
 
 def main():
     args = parse_args()
+    warm_up_accelerators(xgboost=False)
     os.makedirs(MODELS_DIR, exist_ok=True)
     device = DEVICE
     logger.info("Device: %s", device)
